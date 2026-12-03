@@ -404,7 +404,7 @@ end)
 -- only in memory, the copies included (and the game's own bindings and macros of that session). So when the player
 -- changes the Edit Mode, the key bindings or the macros, a quiet moment later a small notice offers to write it now: one
 -- click reloads the UI (the game allows a reload only from the player's click), which writes the game's files and ours.
-Guard.REMIND_QUIET = 15
+Guard.REMIND_QUIET = 15000
 local remindPending, remindedSig
 
 local function SetupSig(copy)
