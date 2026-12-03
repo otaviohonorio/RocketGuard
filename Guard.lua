@@ -61,6 +61,27 @@ local function Prune(kind, char, keep)
     end
 end
 
+---The "before" copies made before they were marked (the first versions): one whose Edit Mode, bindings or macros were
+---different from the last automatic copy before it was the state the game had changed -- what was restored over. The
+---user, 03/12/2026: the old "Before restoring" ones stayed without the red.
+function Guard.MarkOldBefores()
+    for _, v in ipairs(Versions()) do
+        if v.kind == "before" and v.gameChanged == nil and not v.checkedOld then
+            v.checkedOld = true
+            local prev
+            for _, a in ipairs(Versions()) do
+                if a.kind == "auto" and a.char == v.char and (a.time or 0) <= (v.time or 0)
+                    and (not prev or (a.time or 0) > (prev.time or 0)
+                         or ((a.time or 0) == (prev.time or 0) and (a.id or 0) > (prev.id or 0))) then prev = a end
+            end
+            if prev then
+                local c = Snap.Changed(prev, v)
+                if c.editmode or c.bindings or c.macros then v.gameChanged = true end
+            end
+        end
+    end
+end
+
 ---Each character's automatic copies down to the limit the player chose (3 by default).
 function Guard.PruneAll()
     for key in pairs(ns.db.chars) do Prune("auto", key, math.max(1, tonumber(ns.db.autoKeep) or 3)) end
@@ -380,6 +401,7 @@ local function FirstLook()
         end
         -- the automatic copies beyond the limit (a smaller limit, or the first version's 10) go
         Guard.PruneAll()
+        Guard.MarkOldBefores()
         Guard.Check(true)
     end)
 end
