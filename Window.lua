@@ -136,6 +136,16 @@ local function Build()
     a.keep = S.NewButton(a, L["Keep it so"], 130)
     a.keep:SetPoint("LEFT", a.choose, "RIGHT", 8, 0)
     a.keep:SetScript("OnClick", function() ns.Guard.Keep() end)
+    -- the first time: save a version now
+    a.save = S.NewButton(a, L["Save version"], 150)
+    a.save:SetPoint("BOTTOMLEFT", 44, 12)
+    a.save:SetScript("OnClick", function() f.save:Click() end)
+    a.later = S.NewButton(a, L["Later"], 130)
+    a.later:SetPoint("LEFT", a.save, "RIGHT", 8, 0)
+    a.later:SetScript("OnClick", function()
+        ns.Guard.welcome = nil
+        ns.RefreshWindow()
+    end)
     f.alert = a
 
     -- the content, under the alert when there is one
@@ -157,6 +167,7 @@ local function Build()
         AskName(L["Name of this version:"], "", function(name)
             if name == "" then return end
             local v = ns.Guard.Save(ns.Snap.Capture(), "named", name)
+            ns.Guard.welcome = nil
             selected = v.id
             ns.Print(L["Version saved: %s."]:format(name))
         end)
@@ -222,12 +233,23 @@ function ns.RefreshWindow()
     local f = window
     if not (f and f:IsShown() and ns.db) then return end
     local lost = Lost()
+    local welcome = not lost and ns.Guard.welcome
     f.head.SetSubtitle(ns.Guard.StateText())
-    f.alert:SetShown(lost ~= nil)
+    f.alert:SetShown(lost ~= nil or welcome and true or false)
+    for _, b in ipairs({ f.alert.all, f.alert.choose, f.alert.keep }) do b:SetShown(lost ~= nil) end
+    f.alert.save:SetShown(welcome and true or false)
+    f.alert.later:SetShown(welcome and true or false)
+    if welcome then
+        f.alert.icon:SetAtlas("glueannouncementpopup-icon-info")
+        f.alert.text:SetText(L["Welcome! Your setup was copied by itself. Save a version with a name of yours now: if the game ever resets your layouts, key bindings or macros, it comes back from here."])
+    else
+        f.alert.icon:SetAtlas("services-icon-warning")
+    end
     f.content:ClearAllPoints()
-    f.content:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -(S.HEAD + 8 + (lost and ALERT_H or 0)))
+    local alertH = (lost or welcome) and ALERT_H or 0
+    f.content:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -(S.HEAD + 8 + alertH))
     f.content:SetPoint("RIGHT", f, "RIGHT")
-    f:SetHeight(BASE_H + (lost and ALERT_H or 0) + ns.DONATE_ROW)
+    f:SetHeight(BASE_H + alertH + ns.DONATE_ROW)
     if lost then
         f.alert.text:SetText(L["The game lost part of your setup since %s: %s."]:format(
             date("%d/%m %H:%M", lost.prev.time or 0), LostText(lost)))

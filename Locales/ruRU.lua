@@ -57,4 +57,5 @@ L["Type /reload to see %s back."] = "Введите /reload, чтобы снов
 L["Undo the last restore"] = "Отменить последнее восстановление"
 L["Version saved: %s."] = "Версия сохранена: %s."
 L["Versions"] = "Версии"
+L["Welcome! Your setup was copied by itself. Save a version with a name of yours now: if the game ever resets your layouts, key bindings or macros, it comes back from here."] = "Добро пожаловать! Ваши настройки уже скопированы автоматически. Сохраните сейчас версию под своим именем: если игра когда-нибудь сбросит макеты, клавиши или макросы, они вернутся отсюда."
 L["Your setup, kept safe"] = "Ваши настройки под защитой"

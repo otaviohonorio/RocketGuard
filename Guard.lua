@@ -248,8 +248,16 @@ function Guard.Check(opening)
         if ns.RefreshWindow then ns.RefreshWindow() end
         return parts
     end
+    local first = not ns.db.welcomed and #Versions() == 0
     if not Guard.lost then Guard.SaveAuto(cur) end
     if opening then ApplyShare() end
+    -- (03/12/2026, the user) THE FIRST TIME: the window opens by itself so the player saves a version with a name of
+    -- theirs right away (the automatic copy is already taken; a named one is never pruned)
+    if first then
+        ns.db.welcomed = true
+        Guard.welcome = true
+        if ns.ShowWindow then ns.ShowWindow() end
+    end
     return nil
 end
 

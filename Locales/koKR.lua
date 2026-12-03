@@ -57,4 +57,5 @@ L["Type /reload to see %s back."] = "/reload를 입력하면 %s|1이;가; 다시
 L["Undo the last restore"] = "마지막 복원 취소"
 L["Version saved: %s."] = "버전 저장됨: %s."
 L["Versions"] = "버전"
+L["Welcome! Your setup was copied by itself. Save a version with a name of yours now: if the game ever resets your layouts, key bindings or macros, it comes back from here."] = "환영합니다! 설정이 이미 자동으로 복사되었습니다. 지금 원하는 이름으로 버전을 저장하세요. 게임이 구성, 단축키, 매크로를 초기화하면 여기서 되살릴 수 있습니다."
 L["Your setup, kept safe"] = "내 설정을 안전하게"
