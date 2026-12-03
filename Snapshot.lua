@@ -361,11 +361,12 @@ function Snap.Changed(ref, cur)
     if ref.editmode and cur.editmode then
         local now = {}
         for _, l in ipairs(cur.editmode.layouts or {}) do if l.layoutName then now[l.layoutName] = l end end
-        local names, broken, frames, frameNames = {}, {}, 0, {}
+        local names, broken, frames, frameNames, byLayout = {}, {}, 0, {}, {}
         for _, l in ipairs(ref.editmode.layouts or {}) do
             local n = l.layoutName and now[l.layoutName]
             if l.layoutName and not n then
                 names[#names + 1] = l.layoutName
+                byLayout[#byLayout + 1] = { name = l.layoutName, gone = true }
             elseif n then
                 local c, which = Snap.FramesChanged(l, n)
                 if c > 0 then
@@ -373,11 +374,13 @@ function Snap.Changed(ref, cur)
                     broken[#broken + 1] = l.layoutName
                     frames = frames + c
                     for _, w in ipairs(which) do frameNames[#frameNames + 1] = w end
+                    byLayout[#byLayout + 1] = { name = l.layoutName, frames = which }
                 end
             end
         end
         if #names > 0 then
-            lost.editmode = { count = #names, names = names, broken = broken, frames = frames, frameNames = frameNames }
+            lost.editmode = { count = #names, names = names, broken = broken, frames = frames, frameNames = frameNames,
+                              byLayout = byLayout }
         end
     end
     if ref.bindings and cur.bindings and ref.bindings.set == cur.bindings.set then

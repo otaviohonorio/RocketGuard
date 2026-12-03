@@ -61,6 +61,87 @@ local function LostText(lost)
     return table.concat(t, "; ")
 end
 
+---How many things changed in all (the frames, bindings, macros...), to know when the list needs its own window.
+local function LostCount(lost)
+    local n = 0
+    for _, p in pairs(lost.parts) do
+        n = n + ((p.frameNames and #p.frameNames > 0) and #p.frameNames or p.names and #p.names or p.count or 1)
+    end
+    return n
+end
+
+-- THE WHOLE LIST of what changed (03/12/2026, the user: "e se for muitas mudanças vai ter que ter uma lista com
+-- rolagem?"): the alert says the first ones; this window, every one, grouped by part, in the game's own scroll frame.
+local changes
+local function ShowChanges(lost)
+    if not changes then
+        local f = CreateFrame("Frame", "RocketGuardChanges", UIParent)
+        f:SetSize(440, 460)
+        f:SetPoint("CENTER", 0, 40)
+        f:SetFrameStrata("DIALOG")
+        f:SetToplevel(true)
+        f:EnableMouse(true)
+        f:SetMovable(true)
+        f:RegisterForDrag("LeftButton")
+        f:SetScript("OnDragStart", f.StartMoving)
+        f:SetScript("OnDragStop", f.StopMovingOrSizing)
+        f.head = S.Window(f, { seal = false, title = L["What changed"] })
+        tinsert(UISpecialFrames, "RocketGuardChanges")
+        local sf = CreateFrame("ScrollFrame", nil, f, "ScrollFrameTemplate")
+        sf:SetPoint("TOPLEFT", 16, -44)
+        sf:SetPoint("BOTTOMRIGHT", -30, 16)
+        local child = CreateFrame("Frame", nil, sf)
+        child:SetSize(380, 10)
+        sf:SetScrollChild(child)
+        f.child, f.lines = child, {}
+        changes = f
+    end
+    local f = changes
+    for _, l in ipairs(f.lines) do l:Hide() end
+    local rows = {}
+    local function Add(text, font) rows[#rows + 1] = { text, font } end
+    for _, part in ipairs(ns.Snap.PARTS) do
+        local p = lost.parts[part]
+        if p then
+            Add(ns.Guard.PART_NAMES[part], "GameFontNormal")
+            if part == "editmode" and p.byLayout then
+                for _, l in ipairs(p.byLayout) do
+                    if l.gone then
+                        Add("  " .. L["%s: the layout is gone"]:format(l.name), "GameFontHighlight")
+                    else
+                        Add("  " .. l.name, "GameFontHighlight")
+                        for _, fr in ipairs(l.frames or {}) do Add("      " .. fr, "GameFontHighlightSmall") end
+                    end
+                end
+            elseif p.names then
+                for _, n in ipairs(p.names) do Add("  " .. n, "GameFontHighlight") end
+            else
+                Add("  " .. L["%d changed"]:format(p.count or 0), "GameFontHighlight")
+            end
+        end
+    end
+    local y = 0
+    for i, r in ipairs(rows) do
+        local fs = f.lines[i]
+        if not fs then
+            fs = f.child:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            fs:SetJustifyH("LEFT")
+            fs:SetWidth(370)
+            f.lines[i] = fs
+        end
+        fs:SetFontObject(r[2])
+        fs:ClearAllPoints()
+        fs:SetPoint("TOPLEFT", f.child, "TOPLEFT", 0, -y)
+        fs:SetText(r[1])
+        fs:Show()
+        y = y + (r[2] == "GameFontNormal" and 22 or 17)
+    end
+    f.child:SetHeight(math.max(10, y))
+    f.count = #rows
+    f:Show()
+end
+ns.ShowChanges = ShowChanges
+
 local function AskName(title, default, onAccept)
     S.Ask("ROCKETGUARD_NAME", { text = title, input = { default = default, maxLetters = 40, onAccept = onAccept } })
 end
@@ -145,6 +226,10 @@ local function Build()
         for _, part in ipairs(ns.Snap.PARTS) do parts[part] = lost.parts[part] and true or false end
         ns.RefreshWindow()
     end)
+    -- every change, in a list of its own (shown when there are more than the alert's line can say)
+    a.more = S.NewButton(a, "", 110)
+    a.more:SetPoint("BOTTOMRIGHT", -12, 12)
+    a.more:SetScript("OnClick", function() if Lost() then ShowChanges(Lost()) end end)
     a.keep = S.NewButton(a, L["Keep it so"], 130)
     a.keep:SetPoint("LEFT", a.choose, "RIGHT", 8, 0)
     a.keep:SetScript("OnClick", function() ns.Guard.Keep() end)
@@ -284,6 +369,8 @@ function ns.RefreshWindow()
     f.alert:SetShown(lost ~= nil or welcome and true or false)
     for _, b in ipairs({ f.alert.all, f.alert.choose, f.alert.keep }) do b:SetShown(lost ~= nil) end
     f.alert.save:SetShown(welcome and true or false)
+    f.alert.more:SetShown(lost ~= nil)
+    if lost then f.alert.more:SetText(L["See all (%d)"]:format(LostCount(lost))) end
     f.alert.later:SetShown(welcome and true or false)
     if welcome then
         f.alert.icon:SetAtlas("glueannouncementpopup-icon-info")
