@@ -2,12 +2,11 @@
 
 First version.
 
-- **Versions of your setup**: save your Edit Mode layouts, key bindings, macros, action bar buttons and game options
-  with a name of yours ("Main v2") and put them back with one click, all or only the parts you choose.
-- **Automatic copies**: a copy is taken by itself when your setup changes, so the last good one is always there.
-- **Lost setup detected at login**: when the game throws much of your setup away at once (layouts gone, key bindings
-  back to default, macros reverted), the window opens by itself with what was lost and the choice to restore it.
-  Every restore can be undone.
-- **One character's options for all**: set the options on your main and give them to every character (raid frames in
-  class colour, nameplates, extra action bars, camera...); each one gets them at its next login.
-- Nothing about talents or builds. Available in the 11 languages of the game.
+- **Versions of your setup**: Edit Mode layouts, key bindings, macros, action bar buttons and game options, saved with
+  a name of yours; saving again with the same name updates it.
+- **Automatic copies** when you log in and when you leave the game (3 per character by default, your choice).
+- **A change you did not make is caught at login**: the window lists what changed (layouts and frames by the game's own
+  names, key bindings, macros) and puts it back with one click, all or the parts you choose. Every restore can be undone.
+- **Write now**: after you change your setup, one click reloads the interface so nothing is lost even with Alt+F4.
+- **One character's options for all**: copy your main's options to every character at its next login.
+- Quiet in Talebound. Nothing about talents or builds. Available in the 11 languages of the game.
