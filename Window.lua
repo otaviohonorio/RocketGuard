@@ -26,7 +26,8 @@ local function Sel() return selected and ns.Guard.Find(selected) or nil end
 
 local function KindText(v)
     if v.kind == "named" then return L["Saved by you"] end
-    if v.kind == "before" and v.gameChanged then return L["kept only to undo"] end
+    -- (03/12/2026, the user) a "before" copy is the state BEFORE a fix: restoring it brings the problem back
+    if v.kind == "before" then return L["restoring it undoes the fix"] end
     if v.kind == "before" then return L["Before a restore"] end
     return L["Automatic"]
 end
@@ -327,10 +328,16 @@ local function Build()
     local _, restore = S.Button(c, COL + 12, y - 4, 230, L["Restore the chosen version"], L["Puts the checked parts of the version chosen on the left back; how it is now is kept first, to undo."], function()
         local v = Sel()
         if not v then return ns.Print(L["Choose a version in the list first."]) end
-        ns.Guard.Restore(v, parts)
+        ns.Guard.ConfirmRestore(v, parts)
     end)
     f.restore = restore
-    local _, undo = S.Button(c, COL + 12, y - 40, 230, L["Undo the last restore"], nil, function() ns.Guard.Undo() end)
+    local _, undo = S.Button(c, COL + 12, y - 40, 230, L["Undo the last restore"], nil, function()
+        local before = ns.Guard.List("before", ns.Snap.CharKey())[1]
+        if not before then return ns.Guard.Undo() end
+        local all = {}
+        for _, p in ipairs(ns.Snap.PARTS) do all[p] = true end
+        ns.Guard.ConfirmRestore(before, all)
+    end)
     f.undo = undo
     -- how many automatic copies each character keeps (3 by default; the user, 03/12/2026)
     -- the name on its own line, the slider under it (the name does not fit beside it: 179 in deDE, measured 03/12)
@@ -403,7 +410,7 @@ function ns.RefreshWindow()
         if v then
             r.id = v.id
             r.name:SetText(ns.Guard.VersionName(v))
-            local color = (v.kind == "named" and GREEN_FONT_COLOR) or (v.kind == "before" and v.gameChanged and RED_FONT_COLOR) or nil
+            local color = (v.kind == "named" and GREEN_FONT_COLOR) or (v.kind == "before" and RED_FONT_COLOR) or nil
             r.name:SetTextColor((color or NORMAL_FONT_COLOR):GetRGB())
             r.mark:SetShown(color ~= nil)
             if color then r.mark:SetColorTexture(color.r, color.g, color.b, 0.9) end

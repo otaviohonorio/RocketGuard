@@ -236,6 +236,17 @@ function Guard.Restore(v, parts, quiet)
     end)
 end
 
+---Restores, but asks first when the version is a "before" copy: that is the state before a fix, and putting it back
+---brings the problem back (the user, 03/12/2026: "o usuário entenda que esse antes de restaurar pode ser um problema").
+function Guard.ConfirmRestore(v, parts)
+    if v.kind ~= "before" or not (ns.Style and ns.Style.Ask) then return Guard.Restore(v, parts) end
+    ns.Style.Ask("ROCKETGUARD_RESTORE_BEFORE", {
+        text = L["%s keeps the state from before the fix. If you restore it, the problem comes back. Restore it anyway?"]:format(Guard.VersionName(v)),
+        buttons = { { text = L["Restore anyway"], onClick = function() Guard.Restore(v, parts) end },
+                    { text = ns.G("CANCEL", "Cancel") } },
+    })
+end
+
 ---Undoes the last restore of this character.
 function Guard.Undo()
     local before = Guard.List("before", Snap.CharKey())[1]
