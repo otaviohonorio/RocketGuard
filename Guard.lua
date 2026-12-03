@@ -146,15 +146,40 @@ Guard.PART_NAMES = {
     cvars = ns.G("GAMEOPTIONS_MENU", "Options"),
 }
 
-local function AskReload()
+-- (03/12/2026, the user: "clico e nada acontece") RELOADING IS PROTECTED: the reload called from our click was blocked
+-- ([ADDON_ACTION_BLOCKED] 'RocketGuard' tried to call the protected function 'Reload()', 19:08). What reloads is a
+-- SECURE button of the game running "/reload" as a macro, from the player's own click -- the pattern of the Rocket
+-- Swap's Load button (UIPanelButtonTemplate + SecureActionButtonTemplate, our bronze skin). It sits over the question
+-- box's first button (Style.lua is the family's shared file: not changed). Set up out of combat only.
+local reloadButton
+function Guard.AskReload(key, text, yes)
     if not (ns.Style and ns.Style.Ask) then return ns.Print(L["Type /reload to see %s back."]:format(Guard.PART_NAMES.editmode)) end
-    ns.Style.Ask("ROCKETGUARD_RELOAD", {
-        text = L["%s is back. The interface must be reloaded to show it."]:format(Guard.PART_NAMES.editmode),
-        buttons = {
-            { text = ns.G("RELOADUI", "Reload UI"), onClick = function() ReloadUI() end },
-            { text = L["Later"] },
-        },
-    })
+    ns.Style.Ask(key, { text = text, buttons = { { text = yes }, { text = L["Later"] } } })
+    local f = ns.Style.AskFrame and ns.Style.AskFrame()
+    local under = f and f.buttons and f.buttons[1]
+    if not under or (InCombatLockdown and InCombatLockdown()) then return end
+    if not reloadButton then
+        reloadButton = CreateFrame("Button", "RocketGuardReloadButton", f, "UIPanelButtonTemplate, SecureActionButtonTemplate")
+        ns.Style.SkinButton(reloadButton)
+        reloadButton:RegisterForClicks("AnyUp")
+        reloadButton:SetAttribute("useOnKeyDown", false)
+        reloadButton:SetAttribute("type", "macro")
+        reloadButton:SetAttribute("macrotext", "/reload")
+        reloadButton:SetFrameLevel((f:GetFrameLevel() or 1) + 10)
+        f:HookScript("OnHide", function()
+            if not (InCombatLockdown and InCombatLockdown()) then reloadButton:Hide() end
+        end)
+    end
+    reloadButton:ClearAllPoints()
+    reloadButton:SetAllPoints(under)
+    reloadButton:SetText(yes)
+    reloadButton:Show()
+end
+
+local function AskReload()
+    Guard.AskReload("ROCKETGUARD_RELOAD",
+        L["%s is back. The interface must be reloaded to show it."]:format(Guard.PART_NAMES.editmode),
+        ns.G("RELOADUI", "Reload UI"))
 end
 
 ---Puts the chosen parts of a version back (out of combat), keeping first how it was (the undo).
@@ -393,13 +418,9 @@ function Guard.Remind()
     if sig == SetupSig(good) or sig == remindedSig then return end
     remindedSig = sig
     if not (ns.Style and ns.Style.Ask) then return end
-    ns.Style.Ask("ROCKETGUARD_SAVE_NOW", {
-        text = L["You changed your setup. Write it now? The interface reloads in a few seconds; after that, closing the game with Alt+F4 loses nothing."],
-        buttons = {
-            { text = L["Write now"], onClick = function() ReloadUI() end },
-            { text = L["Later"] },
-        },
-    })
+    Guard.AskReload("ROCKETGUARD_SAVE_NOW",
+        L["You changed your setup. Write it now? The interface reloads in a few seconds; after that, closing the game with Alt+F4 loses nothing."],
+        L["Write now"])
 end
 
 -- (03/12/2026, the user: "não dá para perguntar logo depois que mudou e fechou as janelas?") The question comes when the
