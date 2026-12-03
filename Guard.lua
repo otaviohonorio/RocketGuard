@@ -402,6 +402,7 @@ local function FirstLook()
     C_Timer.After(Guard.SETTLE, function()
         if Guard.ready then return end
         Guard.ready = true
+        Guard.SeeActive()
         -- two named versions with the same name (made before saving again UPDATED one): the newest stays
         local newest = {}
         for _, v in ipairs(Versions()) do
@@ -519,9 +520,22 @@ ns.On("UPDATE_MACROS", RemindSoon)
 -- (03/12/2026, the user) THE AUTOMATIC COPIES ONLY AT THE START AND THE END OF A SESSION: at login (the look above)
 -- and when leaving -- logout, /reload, another character. While playing nothing is taken: setting up the bars made a
 -- copy at every pause (10 in 7 minutes). The game writes the addon's file right after PLAYER_LOGOUT.
+-- (03/12/2026, the user's file) WHILE THE GAME CLOSES, the Edit Mode reports the game's first preset as the active layout
+-- (the copy of 20:43:10 had active 1, "Modern"; the one at login 9 s later, 4, the player's "Otto"): restoring that copy
+-- would have switched the player to the preset. The active layout seen during the session is the one kept.
+Guard.activeSeen = nil
+local function SeeActive()
+    local EM = rawget(_G, "C_EditMode")
+    local ok, info = pcall(EM and EM.GetLayouts or function() end)
+    if ok and type(info) == "table" and info.activeLayout then Guard.activeSeen = info.activeLayout end
+end
+Guard.SeeActive = SeeActive
+ns.On("EDIT_MODE_LAYOUTS_UPDATED", function() if Guard.ready then SeeActive() end end)
+
 ns.On("PLAYER_LOGOUT", function()
     if not (Guard.ready and ns.db and not Guard.lost and Snap.Standard()) then return end
     local ok, cur = pcall(Snap.Capture)
+    if ok and cur and cur.editmode and Guard.activeSeen then cur.editmode.active = Guard.activeSeen end
     if ok and cur and cur.char then
         local good = Guard.LastGood(cur.char)
         -- a loss is never kept as good (the defect can happen while leaving)
