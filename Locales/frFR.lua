@@ -6,6 +6,7 @@ if GetLocale() ~= "frFR" then return end
 
 local L = ns.L
 
+L["%s already exists. Update it with the setup as it is now?"] = "%s existe déjà. La mettre à jour avec la configuration actuelle ?"
 L["%s is back. The interface must be reloaded to show it."] = "%s est de retour. Il faut recharger l'interface pour l'afficher."
 L["%s: %d could not be put back"] = "%s : %d n'ont pas pu être restaurés"
 L["%s: the copy is of another class"] = "%s : la copie est d'une autre classe"
@@ -24,7 +25,7 @@ L["Copy to all"] = "Copier sur tous"
 L["Delete %s?"] = "Supprimer %s ?"
 L["For all characters"] = "Pour tous les personnages"
 L["Keep it so"] = "Garder ainsi"
-L["Keeps the setup as it is now, with a name of yours (for example: Otto v2)."] = "Garde la configuration telle qu'elle est maintenant, sous un nom de votre choix (par exemple : Otto v2)."
+L["Keeps the setup as it is now, with a name of yours (for example: Otto v2). With the name of a saved version, it updates that one."] = "Garde la configuration telle qu'elle est maintenant, sous un nom de votre choix (par exemple : Otto v2). Avec le nom d'une version enregistrée, elle la met à jour."
 L["Last good copy: %s"] = "Dernière bonne copie : %s"
 L["Later"] = "Plus tard"
 L["Link copied — paste it in your browser."] = "Lien copié : collez-le dans votre navigateur."
@@ -55,7 +56,9 @@ L["The options the game keeps per character (raid frames in class colour, namepl
 L["There is no restore to undo."] = "Il n'y a aucune restauration à annuler."
 L["Type /reload to see %s back."] = "Tapez /reload pour revoir %s."
 L["Undo the last restore"] = "Annuler la dernière restauration"
+L["Update"] = "Mettre à jour"
 L["Version saved: %s."] = "Version enregistrée : %s."
+L["Version updated: %s."] = "Version mise à jour : %s."
 L["Versions"] = "Versions"
 L["Welcome! Your setup was copied by itself. Save a version with a name of yours now: if the game ever resets your layouts, key bindings or macros, it comes back from here."] = "Bienvenue ! Votre configuration a déjà été copiée toute seule. Enregistrez maintenant une version sous un nom de votre choix : si le jeu efface un jour vos dispositions, raccourcis ou macros, ils reviennent d'ici."
 L["Your setup, kept safe"] = "Votre configuration, à l'abri"

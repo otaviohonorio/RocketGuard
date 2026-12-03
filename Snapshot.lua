@@ -116,7 +116,7 @@ end
 local NOISE = { "^tracked", "^hardTracked", "[Cc]ollapsed", "^closed", "[Tt]utorial", "^EJ", "^last", "^seen",
                 "^unlocked", "^num", "^garrison", "^orderHall", "^cameraSaved", "^savedClass", "^maxLevelSpecs",
                 "^lfgSelected", "^minimapShapeshift", "NeedsTurnStrafe", "^gx", "^shop", "^petJournal", "^splash",
-                "[Tt]imestamp", "^addFriendInfo", "^playerStatLeft", "^showTokenFrame", "^transmog", "^wardrobe",
+                "[Tt]imestamp", "^camera[DPY][a-z]+E$", "^cameraView$", "^addFriendInfo", "^playerStatLeft", "^showTokenFrame", "^transmog", "^wardrobe",
                 "^currency", "^reputation", "^professions", "^flagged", "^tts", "^lastSelected", "Seen$", "Shown$" }
 
 function Snap.Noise(name)

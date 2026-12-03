@@ -6,6 +6,7 @@ if GetLocale() ~= "zhCN" then return end
 
 local L = ns.L
 
+L["%s already exists. Update it with the setup as it is now?"] = "%s 已存在。用当前设置更新吗？"
 L["%s is back. The interface must be reloaded to show it."] = "%s 已恢复。需要重新加载界面才能显示。"
 L["%s: %d could not be put back"] = "%s：%d 项无法恢复"
 L["%s: the copy is of another class"] = "%s：该副本属于其他职业"
@@ -24,7 +25,7 @@ L["Copy to all"] = "复制给全部角色"
 L["Delete %s?"] = "删除 %s？"
 L["For all characters"] = "所有角色"
 L["Keep it so"] = "保持现状"
-L["Keeps the setup as it is now, with a name of yours (for example: Otto v2)."] = "以你取的名字保存当前设置（例如：Otto v2）。"
+L["Keeps the setup as it is now, with a name of yours (for example: Otto v2). With the name of a saved version, it updates that one."] = "以你取的名字保存当前设置（例如：Otto v2）。使用已保存版本的名字则会更新该版本。"
 L["Last good copy: %s"] = "最近的完好副本：%s"
 L["Later"] = "稍后"
 L["Link copied — paste it in your browser."] = "链接已复制——请粘贴到浏览器中。"
@@ -55,7 +56,9 @@ L["The options the game keeps per character (raid frames in class colour, namepl
 L["There is no restore to undo."] = "没有可撤销的恢复。"
 L["Type /reload to see %s back."] = "输入 /reload 以重新显示%s。"
 L["Undo the last restore"] = "撤销上一次恢复"
+L["Update"] = "更新"
 L["Version saved: %s."] = "版本已保存：%s。"
+L["Version updated: %s."] = "版本已更新：%s。"
 L["Versions"] = "版本"
 L["Welcome! Your setup was copied by itself. Save a version with a name of yours now: if the game ever resets your layouts, key bindings or macros, it comes back from here."] = "欢迎！你的设置已自动复制。现在用你取的名字保存一个版本：如果游戏哪天重置了布局、按键或宏，可以从这里恢复。"
 L["Your setup, kept safe"] = "你的设置，安全保存"

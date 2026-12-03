@@ -6,6 +6,7 @@ if GetLocale() ~= "ruRU" then return end
 
 local L = ns.L
 
+L["%s already exists. Update it with the setup as it is now?"] = "%s уже есть. Обновить текущими настройками?"
 L["%s is back. The interface must be reloaded to show it."] = "%s восстановлен. Чтобы увидеть, перезагрузите интерфейс."
 L["%s: %d could not be put back"] = "%s: не удалось вернуть %d"
 L["%s: the copy is of another class"] = "%s: копия другого класса"
@@ -24,7 +25,7 @@ L["Copy to all"] = "Копировать всем"
 L["Delete %s?"] = "Удалить %s?"
 L["For all characters"] = "Для всех персонажей"
 L["Keep it so"] = "Оставить так"
-L["Keeps the setup as it is now, with a name of yours (for example: Otto v2)."] = "Сохраняет текущие настройки под вашим именем (например: Otto v2)."
+L["Keeps the setup as it is now, with a name of yours (for example: Otto v2). With the name of a saved version, it updates that one."] = "Сохраняет текущие настройки под вашим именем (например: Otto v2). С именем уже сохраненной версии обновляет ее."
 L["Last good copy: %s"] = "Последняя рабочая копия: %s"
 L["Later"] = "Позже"
 L["Link copied — paste it in your browser."] = "Ссылка скопирована — вставьте её в браузер."
@@ -55,7 +56,9 @@ L["The options the game keeps per character (raid frames in class colour, namepl
 L["There is no restore to undo."] = "Нет восстановления для отмены."
 L["Type /reload to see %s back."] = "Введите /reload, чтобы снова увидеть %s."
 L["Undo the last restore"] = "Отменить последнее восстановление"
+L["Update"] = "Обновить"
 L["Version saved: %s."] = "Версия сохранена: %s."
+L["Version updated: %s."] = "Версия обновлена: %s."
 L["Versions"] = "Версии"
 L["Welcome! Your setup was copied by itself. Save a version with a name of yours now: if the game ever resets your layouts, key bindings or macros, it comes back from here."] = "Добро пожаловать! Ваши настройки уже скопированы автоматически. Сохраните сейчас версию под своим именем: если игра когда-нибудь сбросит макеты, клавиши или макросы, они вернутся отсюда."
 L["Your setup, kept safe"] = "Ваши настройки под защитой"

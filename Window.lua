@@ -163,13 +163,27 @@ local function Build()
     f.empty:SetJustifyH("LEFT")
     f.empty:SetText(L["No copy yet: the first one is taken by itself a few seconds after you enter the world."])
     local by = -48 - ROWS * ROW_H - 6
-    local _, save = S.Button(c, X0, by, 130, L["Save version"], L["Keeps the setup as it is now, with a name of yours (for example: Otto v2)."], function()
-        AskName(L["Name of this version:"], "", function(name)
+    local _, save = S.Button(c, X0, by, 130, L["Save version"], L["Keeps the setup as it is now, with a name of yours (for example: Otto v2). With the name of a saved version, it updates that one."], function()
+        -- the chosen named version's name comes filled in: saving with it UPDATES that version (asked first)
+        local cur = Sel()
+        local default = cur and cur.kind == "named" and cur.name or ""
+        AskName(L["Name of this version:"], default, function(name)
             if name == "" then return end
-            local v = ns.Guard.Save(ns.Snap.Capture(), "named", name)
-            ns.Guard.welcome = nil
-            selected = v.id
-            ns.Print(L["Version saved: %s."]:format(name))
+            local function Do()
+                local v, updated = ns.Guard.SaveNamed(name)
+                ns.Guard.welcome = nil
+                selected = v.id
+                ns.Print((updated and L["Version updated: %s."] or L["Version saved: %s."]):format(name))
+                ns.RefreshWindow()
+            end
+            if ns.Guard.Named(name) then
+                S.Ask("ROCKETGUARD_UPDATE", {
+                    text = L["%s already exists. Update it with the setup as it is now?"]:format(name),
+                    buttons = { { text = L["Update"], onClick = Do }, { text = ns.G("CANCEL", "Cancel") } },
+                })
+            else
+                Do()
+            end
         end)
     end)
     f.save = save

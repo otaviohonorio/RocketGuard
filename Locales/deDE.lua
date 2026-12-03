@@ -6,6 +6,7 @@ if GetLocale() ~= "deDE" then return end
 
 local L = ns.L
 
+L["%s already exists. Update it with the setup as it is now?"] = "%s gibt es schon. Mit den jetzigen Einstellungen aktualisieren?"
 L["%s is back. The interface must be reloaded to show it."] = "%s ist zurück. Die Oberfläche muss neu geladen werden, um es anzuzeigen."
 L["%s: %d could not be put back"] = "%s: %d konnten nicht wiederhergestellt werden"
 L["%s: the copy is of another class"] = "%s: Die Kopie gehört zu einer anderen Klasse"
@@ -24,7 +25,7 @@ L["Copy to all"] = "Auf alle kopieren"
 L["Delete %s?"] = "%s löschen?"
 L["For all characters"] = "Für alle Charaktere"
 L["Keep it so"] = "So lassen"
-L["Keeps the setup as it is now, with a name of yours (for example: Otto v2)."] = "Speichert die Einstellungen wie jetzt, mit einem Namen deiner Wahl (zum Beispiel: Otto v2)."
+L["Keeps the setup as it is now, with a name of yours (for example: Otto v2). With the name of a saved version, it updates that one."] = "Speichert die Einstellungen wie jetzt, mit einem Namen deiner Wahl (zum Beispiel: Otto v2). Mit dem Namen einer gespeicherten Version wird diese aktualisiert."
 L["Last good copy: %s"] = "Letzte gute Kopie: %s"
 L["Later"] = "Später"
 L["Link copied — paste it in your browser."] = "Link kopiert – füge ihn in deinen Browser ein."
@@ -55,7 +56,9 @@ L["The options the game keeps per character (raid frames in class colour, namepl
 L["There is no restore to undo."] = "Es gibt keine Wiederherstellung zum Rückgängigmachen."
 L["Type /reload to see %s back."] = "Gib /reload ein, um %s wieder zu sehen."
 L["Undo the last restore"] = "Letzte Wiederherstellung rückgängig"
+L["Update"] = "Aktualisieren"
 L["Version saved: %s."] = "Version gespeichert: %s."
+L["Version updated: %s."] = "Version aktualisiert: %s."
 L["Versions"] = "Versionen"
 L["Welcome! Your setup was copied by itself. Save a version with a name of yours now: if the game ever resets your layouts, key bindings or macros, it comes back from here."] = "Willkommen! Deine Einstellungen wurden schon von selbst kopiert. Speichere jetzt eine Version mit einem Namen deiner Wahl: Setzt das Spiel einmal deine Layouts, Tastenbelegungen oder Makros zurück, kommen sie von hier zurück."
 L["Your setup, kept safe"] = "Deine Einstellungen, sicher verwahrt"

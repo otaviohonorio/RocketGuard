@@ -30,7 +30,7 @@ end
 
 ns.defaults = {
     minimapButton = true,
-    autoKeep = 10,         -- automatic copies kept per character
+    autoKeep = 3,          -- automatic copies kept per character (the user, 03/12/2026: 3)
     watch = true,          -- look for a lost setup at login and open the window
 }
 
@@ -85,6 +85,7 @@ ns.On("ADDON_LOADED", function(addon)
     ns.db.versions = type(ns.db.versions) == "table" and ns.db.versions or {}
     ns.db.chars = type(ns.db.chars) == "table" and ns.db.chars or {}   -- per character: lastGood id, applied share
     ns.db.nextId = tonumber(ns.db.nextId) or 1
+    if ns.db.autoKeep == 10 then ns.db.autoKeep = 3 end   -- the first version kept 10
 end)
 
 ---The game's addon compartment (the menu by the minimap): a click opens the window, as every Rocket addon.

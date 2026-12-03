@@ -6,6 +6,7 @@ if GetLocale() ~= "koKR" then return end
 
 local L = ns.L
 
+L["%s already exists. Update it with the setup as it is now?"] = "%s|1이;가; 이미 있습니다. 지금 설정으로 갱신할까요?"
 L["%s is back. The interface must be reloaded to show it."] = "%s|1이;가; 복원되었습니다. 표시하려면 인터페이스를 다시 불러와야 합니다."
 L["%s: %d could not be put back"] = "%s: %d개는 복원할 수 없었습니다"
 L["%s: the copy is of another class"] = "%s: 다른 직업의 복사본입니다"
@@ -24,7 +25,7 @@ L["Copy to all"] = "모두에게 복사"
 L["Delete %s?"] = "%s|1을;를; 삭제할까요?"
 L["For all characters"] = "모든 캐릭터에"
 L["Keep it so"] = "이대로 유지"
-L["Keeps the setup as it is now, with a name of yours (for example: Otto v2)."] = "지금의 설정을 원하는 이름으로 저장합니다 (예: Otto v2)."
+L["Keeps the setup as it is now, with a name of yours (for example: Otto v2). With the name of a saved version, it updates that one."] = "지금의 설정을 원하는 이름으로 저장합니다 (예: Otto v2). 저장된 버전의 이름을 쓰면 그 버전을 갱신합니다."
 L["Last good copy: %s"] = "마지막 정상 복사본: %s"
 L["Later"] = "나중에"
 L["Link copied — paste it in your browser."] = "링크를 복사했습니다 — 브라우저에 붙여 넣으세요."
@@ -55,7 +56,9 @@ L["The options the game keeps per character (raid frames in class colour, namepl
 L["There is no restore to undo."] = "취소할 복원이 없습니다."
 L["Type /reload to see %s back."] = "/reload를 입력하면 %s|1이;가; 다시 보입니다."
 L["Undo the last restore"] = "마지막 복원 취소"
+L["Update"] = "갱신"
 L["Version saved: %s."] = "버전 저장됨: %s."
+L["Version updated: %s."] = "버전 갱신됨: %s."
 L["Versions"] = "버전"
 L["Welcome! Your setup was copied by itself. Save a version with a name of yours now: if the game ever resets your layouts, key bindings or macros, it comes back from here."] = "환영합니다! 설정이 이미 자동으로 복사되었습니다. 지금 원하는 이름으로 버전을 저장하세요. 게임이 구성, 단축키, 매크로를 초기화하면 여기서 되살릴 수 있습니다."
 L["Your setup, kept safe"] = "내 설정을 안전하게"

@@ -6,6 +6,7 @@ if GetLocale() ~= "esMX" then return end
 
 local L = ns.L
 
+L["%s already exists. Update it with the setup as it is now?"] = "%s ya existe. ¿Actualizarla con la configuración actual?"
 L["%s is back. The interface must be reloaded to show it."] = "%s ha vuelto. Hay que recargar la interfaz para verlo."
 L["%s: %d could not be put back"] = "%s: %d no se pudieron restaurar"
 L["%s: the copy is of another class"] = "%s: la copia es de otra clase"
@@ -24,7 +25,7 @@ L["Copy to all"] = "Copiar a todos"
 L["Delete %s?"] = "¿Borrar %s?"
 L["For all characters"] = "Para todos los personajes"
 L["Keep it so"] = "Dejarlo así"
-L["Keeps the setup as it is now, with a name of yours (for example: Otto v2)."] = "Guarda la configuración tal como está ahora, con un nombre tuyo (por ejemplo: Otto v2)."
+L["Keeps the setup as it is now, with a name of yours (for example: Otto v2). With the name of a saved version, it updates that one."] = "Guarda la configuración tal como está ahora, con un nombre tuyo (por ejemplo: Otto v2). Con el nombre de una versión guardada, la actualiza."
 L["Last good copy: %s"] = "Última copia buena: %s"
 L["Later"] = "Más tarde"
 L["Link copied — paste it in your browser."] = "Enlace copiado: pégalo en tu navegador."
@@ -55,7 +56,9 @@ L["The options the game keeps per character (raid frames in class colour, namepl
 L["There is no restore to undo."] = "No hay ninguna restauración que deshacer."
 L["Type /reload to see %s back."] = "Escribe /reload para ver %s de nuevo."
 L["Undo the last restore"] = "Deshacer la última restauración"
+L["Update"] = "Actualizar"
 L["Version saved: %s."] = "Versión guardada: %s."
+L["Version updated: %s."] = "Versión actualizada: %s."
 L["Versions"] = "Versiones"
 L["Welcome! Your setup was copied by itself. Save a version with a name of yours now: if the game ever resets your layouts, key bindings or macros, it comes back from here."] = "¡Bienvenido! Tu configuración ya se copió sola. Guarda ahora una versión con un nombre tuyo: si el juego algún día borra tus diseños, atajos o macros, vuelven desde aquí."
 L["Your setup, kept safe"] = "Tu configuración, a salvo"

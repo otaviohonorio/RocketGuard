@@ -72,12 +72,32 @@ function Guard.Save(copy, kind, name)
     table.insert(Versions(), copy)
     if kind == "auto" then
         Char(copy.char).good = copy.id
-        Prune("auto", copy.char, math.max(1, tonumber(ns.db.autoKeep) or 10))
+        Prune("auto", copy.char, math.max(1, tonumber(ns.db.autoKeep) or 3))
     elseif kind == "before" then
         Prune("before", copy.char, Guard.KEEP_BEFORE)
     end
     if ns.RefreshWindow then ns.RefreshWindow() end
     return copy
+end
+
+---The named version with this name (the player's own, any character), or nil.
+function Guard.Named(name)
+    for _, v in ipairs(Versions()) do
+        if v.kind == "named" and v.name == name then return v end
+    end
+end
+
+---Saves the setup as it is now under a name: the version with that name is UPDATED (same place in the list), else a
+---new one is made. (03/12/2026, the user: saving again "Otto v1" made a second "Otto v1".)
+function Guard.SaveNamed(name)
+    local copy = Snap.Capture()
+    local old = Guard.Named(name)
+    if not old then return Guard.Save(copy, "named", name), false end
+    for _, part in ipairs(Snap.PARTS) do old[part] = copy[part] end
+    old.time, old.char = copy.time, copy.char
+    old.sig = Snap.Signature(copy)
+    if ns.RefreshWindow then ns.RefreshWindow() end
+    return old, true
 end
 
 ---An automatic copy, only when the setup is different from the last good one.
@@ -278,6 +298,8 @@ local function FirstLook()
     C_Timer.After(Guard.SETTLE, function()
         if Guard.ready then return end
         Guard.ready = true
+        -- the automatic copies beyond the limit (a smaller limit, or the first version's 10) go
+        for key in pairs(ns.db.chars) do Prune("auto", key, math.max(1, tonumber(ns.db.autoKeep) or 3)) end
         Guard.Check(true)
     end)
 end

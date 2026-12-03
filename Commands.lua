@@ -11,8 +11,8 @@ SlashCmdList["ROCKETGUARD"] = function(msg)
     local cmd, rest = msg:match("^(%S+)%s*(.*)$")
     cmd = (cmd or ""):lower()
     if cmd == "save" and rest ~= "" then
-        ns.Guard.Save(ns.Snap.Capture(), "named", rest)
-        ns.Print(L["Version saved: %s."]:format(rest))
+        local _, updated = ns.Guard.SaveNamed(rest)
+        ns.Print((updated and L["Version updated: %s."] or L["Version saved: %s."]):format(rest))
     elseif cmd == "check" then
         if not ns.Guard.Check() then ns.Print(L["Nothing was lost since the last good copy."]) end
     elseif cmd == "undo" then
