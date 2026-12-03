@@ -186,7 +186,10 @@ end
 function Guard.Restore(v, parts, quiet)
     if not v then return end
     ns.WhenSafe(function()
-        Guard.Save(Snap.Capture(), "before", L["Before restoring"])
+        -- the copy of how it was: when the restore answers a change the game made, that state IS what the game broke
+        -- (the user, 03/12/2026: the list must say so, in red)
+        local before = Guard.Save(Snap.Capture(), "before", L["Before restoring"])
+        before.gameChanged = Guard.lost ~= nil or nil
         local result, reload = Snap.Apply(v, parts)
         Guard.lost = nil
         local done, problems = {}, {}
@@ -233,6 +236,7 @@ end
 function Guard.VersionName(v)
     local when = date("%d/%m %H:%M", v.time or 0)
     if v.kind == "named" and v.name then return v.name end
+    if v.kind == "before" and v.gameChanged then return L["Changed by the game (%s)"]:format(when) end
     if v.kind == "before" then return L["Before restoring (%s)"]:format(when) end
     return L["Automatic copy (%s)"]:format(when)
 end

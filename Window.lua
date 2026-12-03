@@ -26,6 +26,7 @@ local function Sel() return selected and ns.Guard.Find(selected) or nil end
 
 local function KindText(v)
     if v.kind == "named" then return L["Saved by you"] end
+    if v.kind == "before" and v.gameChanged then return L["kept only to undo"] end
     if v.kind == "before" then return L["Before a restore"] end
     return L["Automatic"]
 end
@@ -163,6 +164,12 @@ local function BuildRows(f)
         r.sub:SetJustifyH("LEFT")
         r.sub:SetWordWrap(false)
         r.sub:SetTextColor(LIGHTGRAY_FONT_COLOR:GetRGB())
+        -- the mark on the left: green for a version the player saved, red for the state the game changed (the game's
+        -- own text colours, GREEN_FONT_COLOR / RED_FONT_COLOR)
+        r.mark = r:CreateTexture(nil, "OVERLAY")
+        r.mark:SetPoint("TOPLEFT", 2, -3)
+        r.mark:SetPoint("BOTTOMLEFT", 2, 3)
+        r.mark:SetWidth(4)
         r.when = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         r.when:SetPoint("RIGHT", -10, 0)
         r:SetScript("OnClick", function(self)
@@ -396,6 +403,11 @@ function ns.RefreshWindow()
         if v then
             r.id = v.id
             r.name:SetText(ns.Guard.VersionName(v))
+            local color = (v.kind == "named" and GREEN_FONT_COLOR) or (v.kind == "before" and v.gameChanged and RED_FONT_COLOR) or nil
+            r.name:SetTextColor((color or NORMAL_FONT_COLOR):GetRGB())
+            r.mark:SetShown(color ~= nil)
+            if color then r.mark:SetColorTexture(color.r, color.g, color.b, 0.9) end
+            r.kindColor = color
             r.sub:SetText((v.char or "?") .. " · " .. KindText(v))
             r.when:SetText(date("%d/%m %H:%M", v.time or 0))
             r:SetSelected(v.id == selected)
