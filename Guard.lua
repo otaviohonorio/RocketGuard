@@ -260,13 +260,59 @@ end
 --------------------------------------------------------------------------------
 -- The watch
 --------------------------------------------------------------------------------
+---What the setup was when the game was last left, as seen from this character: the ACCOUNT's parts (its Edit Mode
+---layouts, the account's key bindings and macros) from the newest copy of any character -- they are shared, a change made
+---on another character is not a loss here --, the CHARACTER's parts (its own layouts, the active layout, its bindings
+---when it has its own set, its macros, buttons and options) from its own last good copy. nil without any copy.
+function Guard.Reference(key)
+    local own = Guard.LastGood(key)
+    local newest
+    for _, v in ipairs(Versions()) do
+        if v.kind == "auto" and (not newest or (v.time or 0) > (newest.time or 0)) then newest = v end
+    end
+    local all = newest or own
+    if not all then return nil end
+    own = own or {}
+    local E = rawget(_G, "Enum") and rawget(_G, "Enum").EditModeLayoutType
+    local CHARACTER = E and E.Character or 2
+    local ref = { id = own.id, time = math.max(all.time or 0, own.time or 0), char = key, synthetic = true,
+                  bars = own.bars, cvars = own.cvars }
+    if all.editmode then
+        local layouts = {}
+        for _, l in ipairs(all.editmode.layouts or {}) do
+            if l.layoutType ~= CHARACTER then layouts[#layouts + 1] = l end
+        end
+        for _, l in ipairs(own.editmode and own.editmode.layouts or {}) do
+            if l.layoutType == CHARACTER then layouts[#layouts + 1] = l end
+        end
+        ref.editmode = { layouts = layouts, active = own.editmode and own.editmode.active or all.editmode.active,
+                         account = all.editmode.account }
+    end
+    -- the bindings: the account's set from the newest copy that used it; a character's own set from its copy
+    if own.bindings and own.bindings.set == 2 then
+        ref.bindings = own.bindings
+    else
+        local b
+        for _, v in ipairs(Versions()) do
+            if v.kind == "auto" and v.bindings and v.bindings.set ~= 2 and (not b or (v.time or 0) > (b.time or 0)) then b = v end
+        end
+        ref.bindings = b and b.bindings or nil
+    end
+    if all.macros then
+        ref.macros = { account = all.macros.account, char = own.macros and own.macros.char or {} }
+    end
+    return ref
+end
+
 ---Reads the setup and compares it with the last good copy. A loss opens the window; else the copy is kept.
 function Guard.Check(opening)
     if not ns.db or not Snap.Standard() then return end
     local cur = Snap.Capture()
     if not cur.char then return end
-    local good = Guard.LastGood(cur.char)
-    local parts = good and Snap.Loss(good, cur) or {}
+    -- at login: any change of the Edit Mode, bindings or macros since the game was left (Snap.Changed); later in the
+    -- session (/rg check): only a big loss at once (Snap.Loss)
+    local good = opening and Guard.Reference(cur.char) or Guard.LastGood(cur.char)
+    local parts = good and (opening and Snap.Changed(good, cur) or Snap.Loss(good, cur)) or {}
     if next(parts) then
         Guard.lost = { prev = good, cur = cur, parts = parts }
         if ns.db.watch ~= false and ns.ShowWindow then ns.ShowWindow() end

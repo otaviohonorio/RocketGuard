@@ -32,21 +32,33 @@ end
 
 local function Lost() return ns.Guard.lost end
 
----What was lost, in the player's words: "Edit Mode layouts (Otto), Key bindings (87), Macros (12)".
+---Up to `max` names, then "and N more".
+local function Some(names, max)
+    local t = {}
+    for i = 1, math.min(#names, max) do t[#t + 1] = names[i] end
+    local s = table.concat(t, ", ")
+    if #names > max then s = s .. " " .. L["and %d more"]:format(#names - max) end
+    return s
+end
+
+---What changed, in the player's words: the part, then WHAT -- the layout and its frames by the game's own names
+---("Edit Mode (Otto: Action Bar 1, Bags)"), the key bindings and the macros by name.
 local function LostText(lost)
     local t = {}
     for _, part in ipairs(ns.Snap.PARTS) do
         local p = lost.parts[part]
         if p then
             local what = ns.Guard.PART_NAMES[part]
-            if p.names and #p.names > 0 then
-                t[#t + 1] = what .. " (" .. table.concat(p.names, ", ") .. ")"
+            if part == "editmode" and p.frameNames and #p.frameNames > 0 then
+                t[#t + 1] = what .. " (" .. table.concat(p.names, ", ") .. ": " .. Some(p.frameNames, 4) .. ")"
+            elseif p.names and #p.names > 0 then
+                t[#t + 1] = what .. " (" .. Some(p.names, 4) .. ")"
             else
                 t[#t + 1] = what .. " (" .. p.count .. ")"
             end
         end
     end
-    return table.concat(t, ", ")
+    return table.concat(t, "; ")
 end
 
 local function AskName(title, default, onAccept)
@@ -129,7 +141,7 @@ local function Build()
     a.choose:SetScript("OnClick", function()
         local lost = Lost()
         if not lost then return end
-        selected = lost.prev.id
+        selected = lost.prev.id or selected
         for _, part in ipairs(ns.Snap.PARTS) do parts[part] = lost.parts[part] and true or false end
         ns.RefreshWindow()
     end)
@@ -285,7 +297,7 @@ function ns.RefreshWindow()
     f.content:SetPoint("RIGHT", f, "RIGHT")
     f:SetHeight(BASE_H + alertH + ns.DONATE_ROW)
     if lost then
-        f.alert.text:SetText(L["The game lost part of your setup since %s: %s."]:format(
+        f.alert.text:SetText(L["The game changed your setup since you last left it (%s): %s."]:format(
             date("%d/%m %H:%M", lost.prev.time or 0), LostText(lost)))
     end
     local list = ns.Guard.List()

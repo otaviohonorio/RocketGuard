@@ -299,6 +299,124 @@ function Snap.Loss(prev, cur)
 end
 
 --------------------------------------------------------------------------------
+-- At login: ANY change of the Edit Mode, the key bindings or the macros since the last time the game was left
+--------------------------------------------------------------------------------
+-- (03/12/2026, the user) The player changes the setup only while playing, and a copy is taken when leaving: so what is
+-- different at the next login was not the player. Measured that evening: leaving Talebound, the game brought back the
+-- Edit Mode of 18:32 from its server instead of the one of 18:38 -- the boss warnings frame and a bar moved back, 2
+-- frames, under the "big loss" bar of Snap.Loss. Here the Edit Mode, the bindings and the macros count to the last
+-- change; the buttons and the options keep Snap.Loss's bar (the game itself fills buttons and options at login).
+local function SystemKey(sys) return tostring(sys.system) .. "/" .. tostring(sys.systemIndex) end
+
+local function SystemText(sys)
+    local a = sys.anchorInfo or {}
+    local t = { tostring(a.point), tostring(a.relativeTo), tostring(a.relativePoint), tostring(a.offsetX),
+                tostring(a.offsetY), tostring(sys.isInDefaultPosition) }
+    for _, st in ipairs(sys.settings or {}) do t[#t + 1] = tostring(st.setting) .. "=" .. tostring(st.value) end
+    return table.concat(t, ",")
+end
+
+---A frame's name in the player's language, as the Edit Mode shows it ("Action Bar 1", "Bags"): the fields the game
+---sets on each Edit Mode frame (systemNameString, addSystemIndexToName), only READ, never its methods (taint).
+function Snap.FrameName(system, index)
+    local EMF = G("EditModeManagerFrame")
+    local list = EMF and rawget(EMF, "registeredSystemFrames")
+    if type(list) == "table" then
+        for _, f in ipairs(list) do
+            if rawget(f, "system") == system and rawget(f, "systemIndex") == index then
+                local name = rawget(f, "systemNameString")
+                if type(name) == "string" and name ~= "" then
+                    if rawget(f, "addSystemIndexToName") and index then
+                        local ok, s = pcall(string.format, name, index)
+                        if ok then return s end
+                    end
+                    return name
+                end
+            end
+        end
+    end
+    return "#" .. tostring(system) .. (index and ("." .. tostring(index)) or "")
+end
+
+---The frames of a layout that differ (moved, changed, gone or new): their count and their names.
+function Snap.FramesChanged(a, b)
+    local before, keys = {}, {}
+    for _, sys in ipairs(a.systems or {}) do before[SystemKey(sys)] = { SystemText(sys), sys } end
+    local seen, names = {}, {}
+    for _, sys in ipairs(b.systems or {}) do
+        local k = SystemKey(sys)
+        seen[k] = true
+        if not before[k] or before[k][1] ~= SystemText(sys) then names[#names + 1] = Snap.FrameName(sys.system, sys.systemIndex) end
+    end
+    for k, e in pairs(before) do
+        if not seen[k] then names[#names + 1] = Snap.FrameName(e[2].system, e[2].systemIndex) end
+    end
+    table.sort(names)
+    return #names, names
+end
+
+function Snap.Changed(ref, cur)
+    local lost = {}
+    if not (ref and cur) then return lost end
+    if ref.editmode and cur.editmode then
+        local now = {}
+        for _, l in ipairs(cur.editmode.layouts or {}) do if l.layoutName then now[l.layoutName] = l end end
+        local names, broken, frames, frameNames = {}, {}, 0, {}
+        for _, l in ipairs(ref.editmode.layouts or {}) do
+            local n = l.layoutName and now[l.layoutName]
+            if l.layoutName and not n then
+                names[#names + 1] = l.layoutName
+            elseif n then
+                local c, which = Snap.FramesChanged(l, n)
+                if c > 0 then
+                    names[#names + 1] = l.layoutName
+                    broken[#broken + 1] = l.layoutName
+                    frames = frames + c
+                    for _, w in ipairs(which) do frameNames[#frameNames + 1] = w end
+                end
+            end
+        end
+        if #names > 0 then
+            lost.editmode = { count = #names, names = names, broken = broken, frames = frames, frameNames = frameNames }
+        end
+    end
+    if ref.bindings and cur.bindings and ref.bindings.set == cur.bindings.set then
+        local which = {}
+        for cmd, k in pairs(ref.bindings.map) do
+            local now = cur.bindings.map[cmd]
+            if not now or now[1] ~= k[1] or now[2] ~= k[2] then which[#which + 1] = cmd end
+        end
+        for cmd in pairs(cur.bindings.map) do if not ref.bindings.map[cmd] then which[#which + 1] = cmd end end
+        if #which > 0 then
+            -- each binding's name in the player's language: the game's BINDING_NAME_<command>
+            local names = {}
+            for _, cmd in ipairs(which) do
+                local n = G("BINDING_NAME_" .. cmd)
+                names[#names + 1] = type(n) == "string" and n ~= "" and n or cmd
+            end
+            table.sort(names)
+            lost.bindings = { count = #which, names = names }
+        end
+    end
+    if ref.macros and cur.macros then
+        local names = {}
+        for _, scope in ipairs({ "account", "char" }) do
+            local now = {}
+            for _, e in ipairs(cur.macros[scope] or {}) do now[e.name] = e end
+            for _, e in ipairs(ref.macros[scope] or {}) do
+                local m = now[e.name]
+                if not m or m.body ~= e.body then names[#names + 1] = e.name end
+            end
+        end
+        table.sort(names)
+        if #names > 0 then lost.macros = { count = #names, names = names } end
+    end
+    local big = Snap.Loss(ref, cur)
+    lost.bars, lost.cvars = big.bars, big.cvars
+    return lost
+end
+
+--------------------------------------------------------------------------------
 -- Putting back (out of combat; the caller makes sure: ns.WhenSafe)
 --------------------------------------------------------------------------------
 local APPLY = {}
