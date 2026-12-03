@@ -224,7 +224,7 @@ local function Build()
     local _, undo = S.Button(c, COL + 12, y - 40, 230, L["Undo the last restore"], nil, function() ns.Guard.Undo() end)
     f.undo = undo
     -- how many automatic copies each character keeps (3 by default; the user, 03/12/2026)
-    local _, keep = S.Slider(c, COL, y - 80, COL + 160, 110, L["Automatic copies"],
+    local _, keep = S.Slider(c, COL, y - 80, COL + 130, 100, L["Automatic copies"],
         L["How many automatic copies each character keeps (taken at login and when leaving the game). Your named versions are never deleted."],
         1, 10, 1, "%d", function() return tonumber(ns.db.autoKeep) or 3 end,
         function(v)
