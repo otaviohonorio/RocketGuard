@@ -1,0 +1,295 @@
+-- RocketGuard | Guard.lua
+-- The copies and the watch. Every copy is a version in RocketGuardDB.versions: "named" (the player saved it: "Otto
+-- v2"), "auto" (taken by itself when the setup changes and nothing was lost; the last one of each character is its
+-- LAST GOOD copy) and "before" (how the setup was just before a restore: the undo).
+-- At login (and /reload) it waits for the Edit Mode to load, reads the setup and compares it with the character's last
+-- good copy (Snapshot.lua, Snap.Loss): a big loss at once opens the window with what was lost and the choice to put it
+-- back; no loss, the copy becomes the new last good one. In another game mode (Talebound) it does nothing.
+local ADDON, ns = ...
+local L = ns.L
+local Snap = ns.Snap
+
+local Guard = {}
+ns.Guard = Guard
+
+Guard.SETTLE = 4        -- seconds after the Edit Mode loaded, before reading (the bindings and macros arrive late)
+Guard.QUIET = 20        -- seconds without changes before an automatic copy is taken
+Guard.KEEP_BEFORE = 3   -- undo copies kept per character
+
+Guard.lost = nil        -- { prev = version, cur = copy, parts = Snap.Loss(...) } while the player has not decided
+Guard.ready = false     -- the first look of this session is done
+
+local function Versions() return ns.db.versions end
+
+---The versions, newest first (optionally only one kind or one character's).
+function Guard.List(kind, char)
+    local out = {}
+    for _, v in ipairs(Versions()) do
+        if (not kind or v.kind == kind) and (not char or v.char == char) then out[#out + 1] = v end
+    end
+    table.sort(out, function(a, b)
+        if (a.time or 0) ~= (b.time or 0) then return (a.time or 0) > (b.time or 0) end
+        return (a.id or 0) > (b.id or 0)
+    end)
+    return out
+end
+
+function Guard.Find(id)
+    for i, v in ipairs(Versions()) do
+        if v.id == id then return v, i end
+    end
+end
+
+local function Char(key)
+    key = key or Snap.CharKey()
+    if not key then return {} end
+    ns.db.chars[key] = type(ns.db.chars[key]) == "table" and ns.db.chars[key] or {}
+    return ns.db.chars[key]
+end
+Guard.Char = Char
+
+---This character's last good copy.
+function Guard.LastGood(key)
+    local c = Char(key)
+    return c.good and Guard.Find(c.good) or nil
+end
+
+local function Prune(kind, char, keep)
+    local list = Guard.List(kind, char)
+    for i = keep + 1, #list do
+        local _, at = Guard.Find(list[i].id)
+        if at then table.remove(Versions(), at) end
+    end
+end
+
+---Keeps a copy as a version. `kind`: "named", "auto" or "before".
+function Guard.Save(copy, kind, name)
+    copy.id = ns.db.nextId
+    ns.db.nextId = ns.db.nextId + 1
+    copy.kind = kind
+    copy.name = name
+    copy.sig = copy.sig or Snap.Signature(copy)
+    table.insert(Versions(), copy)
+    if kind == "auto" then
+        Char(copy.char).good = copy.id
+        Prune("auto", copy.char, math.max(1, tonumber(ns.db.autoKeep) or 10))
+    elseif kind == "before" then
+        Prune("before", copy.char, Guard.KEEP_BEFORE)
+    end
+    if ns.RefreshWindow then ns.RefreshWindow() end
+    return copy
+end
+
+---An automatic copy, only when the setup is different from the last good one.
+function Guard.SaveAuto(copy)
+    copy.sig = Snap.Signature(copy)
+    local good = Guard.LastGood(copy.char)
+    if good and good.sig == copy.sig then return good end
+    return Guard.Save(copy, "auto")
+end
+
+function Guard.Delete(id)
+    local v, at = Guard.Find(id)
+    if not at then return end
+    table.remove(Versions(), at)
+    local c = Char(v.char)
+    if c.good == id then
+        local list = Guard.List("auto", v.char)
+        c.good = list[1] and list[1].id or nil
+    end
+    if ns.RefreshWindow then ns.RefreshWindow() end
+end
+
+function Guard.Rename(id, name)
+    local v = Guard.Find(id)
+    if v and type(name) == "string" and name ~= "" then
+        v.name = name
+        if v.kind == "auto" then v.kind = "named" end    -- a name keeps it: automatic copies are pruned
+        if ns.RefreshWindow then ns.RefreshWindow() end
+    end
+end
+
+--------------------------------------------------------------------------------
+-- Restoring
+--------------------------------------------------------------------------------
+-- the game's own words for each part, in the player's language (GlobalStrings)
+Guard.PART_NAMES = {
+    editmode = ns.G("HUD_EDIT_MODE_MENU", "Edit Mode"),
+    bindings = ns.G("KEY_BINDINGS", "Key Bindings"),
+    macros = ns.G("MACROS", "Macros"),
+    bars = ns.G("ACTIONBARS_LABEL", "Action Bars"),
+    cvars = ns.G("GAMEOPTIONS_MENU", "Options"),
+}
+
+local function AskReload()
+    if not (ns.Style and ns.Style.Ask) then return ns.Print(L["Type /reload to see %s back."]:format(Guard.PART_NAMES.editmode)) end
+    ns.Style.Ask("ROCKETGUARD_RELOAD", {
+        text = L["%s is back. The interface must be reloaded to show it."]:format(Guard.PART_NAMES.editmode),
+        buttons = {
+            { text = ns.G("RELOADUI", "Reload UI"), onClick = function() ReloadUI() end },
+            { text = L["Later"] },
+        },
+    })
+end
+
+---Puts the chosen parts of a version back (out of combat), keeping first how it was (the undo).
+function Guard.Restore(v, parts, quiet)
+    if not v then return end
+    ns.WhenSafe(function()
+        Guard.Save(Snap.Capture(), "before", L["Before restoring"])
+        local result, reload = Snap.Apply(v, parts)
+        Guard.lost = nil
+        local done, problems = {}, {}
+        for _, part in ipairs(Snap.PARTS) do
+            local r = result[part]
+            if r and r.ok then
+                done[#done + 1] = Guard.PART_NAMES[part]
+                if type(r.problem) == "number" then
+                    problems[#problems + 1] = L["%s: %d could not be put back"]:format(Guard.PART_NAMES[part], r.problem)
+                end
+            elseif r then
+                problems[#problems + 1] = r.problem == "class"
+                    and L["%s: the copy is of another class"]:format(Guard.PART_NAMES[part])
+                    or L["%s: the game refused"]:format(Guard.PART_NAMES[part])
+            end
+        end
+        if not quiet then
+            ns.Print(L["Restored from %s: %s."]:format(Guard.VersionName(v), table.concat(done, ", ")))
+            for _, p in ipairs(problems) do ns.Print(p) end
+        end
+        if ns.RefreshWindow then ns.RefreshWindow() end
+        if reload then AskReload() end
+    end)
+end
+
+---Undoes the last restore of this character.
+function Guard.Undo()
+    local before = Guard.List("before", Snap.CharKey())[1]
+    if not before then return ns.Print(L["There is no restore to undo."]) end
+    local parts = {}
+    for _, p in ipairs(Snap.PARTS) do parts[p] = true end
+    Guard.Restore(before, parts)
+end
+
+---Keeps the setup as it is now (the loss was the player's own change).
+function Guard.Keep()
+    local cur = Guard.lost and Guard.lost.cur
+    Guard.lost = nil
+    if cur then Guard.SaveAuto(cur) end
+    if ns.RefreshWindow then ns.RefreshWindow() end
+end
+
+---A version's name for the player: its own, or the date of an automatic copy.
+function Guard.VersionName(v)
+    local when = date("%d/%m %H:%M", v.time or 0)
+    if v.kind == "named" and v.name then return v.name end
+    if v.kind == "before" then return L["Before restoring (%s)"]:format(when) end
+    return L["Automatic copy (%s)"]:format(when)
+end
+
+---The line under the title and in the minimap tooltip.
+function Guard.StateText()
+    if Guard.lost then return L["Setup lost: choose what to put back"] end
+    local good = ns.db and Guard.LastGood()
+    if good then return L["Last good copy: %s"]:format(date("%d/%m %H:%M", good.time or 0)) end
+    return L["No copy of this character yet"]
+end
+
+--------------------------------------------------------------------------------
+-- One character's options for all
+--------------------------------------------------------------------------------
+---Gives this character's options (the ones the game keeps per character) to every other character: each one gets them
+---at its next login.
+function Guard.Share()
+    local cur = Snap.Capture()
+    local list = {}
+    for name, e in pairs(cur.cvars and cur.cvars.list or {}) do
+        if e.c then list[name] = e end
+    end
+    ns.db.share = { from = cur.char, time = time(), cvars = { list = list } }
+    Char().shareApplied = ns.db.share.time
+    local n = 0
+    for _ in pairs(list) do n = n + 1 end
+    ns.Print(L["The options of %s go to every other character at its next login (%d options)."]:format(cur.char or "?", n))
+    if ns.RefreshWindow then ns.RefreshWindow() end
+end
+
+function Guard.StopShare()
+    ns.db.share = nil
+    if ns.RefreshWindow then ns.RefreshWindow() end
+end
+
+local function ApplyShare()
+    local share = ns.db.share
+    local key = Snap.CharKey()
+    if not (share and key and share.from ~= key) then return end
+    local c = Char(key)
+    if c.shareApplied == share.time then return end
+    ns.WhenSafe(function()
+        Snap.APPLY.cvars(share.cvars, true)
+        c.shareApplied = share.time
+        ns.Print(L["The options of %s were given to this character."]:format(share.from or "?"))
+    end)
+end
+
+--------------------------------------------------------------------------------
+-- The watch
+--------------------------------------------------------------------------------
+---Reads the setup and compares it with the last good copy. A loss opens the window; else the copy is kept.
+function Guard.Check(opening)
+    if not ns.db or not Snap.Standard() then return end
+    local cur = Snap.Capture()
+    if not cur.char then return end
+    local good = Guard.LastGood(cur.char)
+    local parts = good and Snap.Loss(good, cur) or {}
+    if next(parts) then
+        Guard.lost = { prev = good, cur = cur, parts = parts }
+        if ns.db.watch ~= false and ns.ShowWindow then ns.ShowWindow() end
+        if ns.RefreshWindow then ns.RefreshWindow() end
+        return parts
+    end
+    if not Guard.lost then Guard.SaveAuto(cur) end
+    if opening then ApplyShare() end
+    return nil
+end
+
+local pending
+local function Soon()
+    if not Guard.ready or Guard.lost or pending then return end
+    pending = true
+    C_Timer.After(Guard.QUIET, function()
+        pending = false
+        if InCombatLockdown and InCombatLockdown() then return Soon() end
+        Guard.Check()
+    end)
+end
+Guard.Soon = Soon
+
+local function FirstLook()
+    if Guard.ready then return end
+    C_Timer.After(Guard.SETTLE, function()
+        if Guard.ready then return end
+        Guard.ready = true
+        Guard.Check(true)
+    end)
+end
+
+ns.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
+    if not (isLogin or isReload) then return end
+    Guard.ready = false
+    local EMF = rawget(_G, "EditModeManagerFrame")
+    if EMF and EMF.IsInitialized and EMF:IsInitialized() then
+        FirstLook()
+    else
+        -- the Edit Mode layouts arrive in EDIT_MODE_LAYOUTS_UPDATED; the timeout covers a client without them
+        C_Timer.After(15, FirstLook)
+    end
+end)
+ns.On("EDIT_MODE_LAYOUTS_UPDATED", function()
+    if not Guard.ready then FirstLook() else Soon() end
+end)
+-- the player changing the setup: a new automatic copy after a quiet moment
+ns.On("UPDATE_BINDINGS", Soon)
+ns.On("UPDATE_MACROS", Soon)
+ns.On("ACTIONBAR_SLOT_CHANGED", Soon)
+ns.On("CVAR_UPDATE", Soon)

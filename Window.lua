@@ -1,0 +1,273 @@
+-- RocketGuard | Window.lua
+-- The window, in the Rocket identity (Style.Window): on top, when the game lost the setup, what was lost and the three
+-- choices (put it all back, choose, keep it so); on the left the versions (named and automatic, newest first); on the
+-- right what to restore and the buttons; at the bottom, one character's options for every character.
+local ADDON, ns = ...
+local L = ns.L
+local S = ns.Style
+
+local W = 720
+local X0 = 22
+local LIST_W = 400
+local COL = 450                -- the right column
+local ROW_H = 34
+local ROWS = 8
+local ALERT_H = 104
+local BASE_H = 600
+
+local window
+local selected                 -- the version chosen in the list (id)
+local offset = 0               -- the list's scroll
+local parts = { editmode = true, bindings = true, macros = true, bars = true, cvars = true }
+
+function ns.Window() return window end
+
+local function Sel() return selected and ns.Guard.Find(selected) or nil end
+
+local function KindText(v)
+    if v.kind == "named" then return L["Saved by you"] end
+    if v.kind == "before" then return L["Before a restore"] end
+    return L["Automatic"]
+end
+
+local function Lost() return ns.Guard.lost end
+
+---What was lost, in the player's words: "Edit Mode layouts (Otto), Key bindings (87), Macros (12)".
+local function LostText(lost)
+    local t = {}
+    for _, part in ipairs(ns.Snap.PARTS) do
+        local p = lost.parts[part]
+        if p then
+            local what = ns.Guard.PART_NAMES[part]
+            if p.names and #p.names > 0 then
+                t[#t + 1] = what .. " (" .. table.concat(p.names, ", ") .. ")"
+            else
+                t[#t + 1] = what .. " (" .. p.count .. ")"
+            end
+        end
+    end
+    return table.concat(t, ", ")
+end
+
+local function AskName(title, default, onAccept)
+    S.Ask("ROCKETGUARD_NAME", { text = title, input = { default = default, maxLetters = 40, onAccept = onAccept } })
+end
+
+local function BuildRows(f)
+    f.rows = {}
+    for i = 1, ROWS do
+        local r = S.Card(f.content)
+        r:SetSize(LIST_W, ROW_H - 4)
+        r:SetPoint("TOPLEFT", f.content, "TOPLEFT", X0, -48 - (i - 1) * ROW_H)
+        r.name = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        r.name:SetPoint("TOPLEFT", 10, -4)
+        r.name:SetPoint("RIGHT", r, "RIGHT", -110, 0)
+        r.name:SetJustifyH("LEFT")
+        r.name:SetWordWrap(false)
+        r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        r.sub:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -1)
+        r.sub:SetPoint("RIGHT", r, "RIGHT", -110, 0)
+        r.sub:SetJustifyH("LEFT")
+        r.sub:SetWordWrap(false)
+        r.sub:SetTextColor(LIGHTGRAY_FONT_COLOR:GetRGB())
+        r.when = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        r.when:SetPoint("RIGHT", -10, 0)
+        r:SetScript("OnClick", function(self)
+            selected = self.id
+            ns.RefreshWindow()
+        end)
+        f.rows[i] = r
+    end
+    f.content:EnableMouseWheel(true)
+    f.content:SetScript("OnMouseWheel", function(_, delta)
+        offset = math.max(0, offset - delta)
+        ns.RefreshWindow()
+    end)
+end
+
+local function Build()
+    local f = CreateFrame("Frame", "RocketGuardWindow", UIParent)
+    f:SetSize(W, BASE_H)
+    f:SetPoint("CENTER")
+    f:SetFrameStrata("HIGH")
+    f:SetToplevel(true)
+    f:SetClampedToScreen(true)
+    f:EnableMouse(true)
+    f:SetMovable(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:Hide()
+    f.head = S.Window(f, { subtitle = L["Your setup, kept safe"] })
+    tinsert(UISpecialFrames, "RocketGuardWindow")   -- Esc closes it
+
+    -- the loss: what the game threw away, and the three choices
+    local a = CreateFrame("Frame", nil, f)
+    a:SetPoint("TOPLEFT", f, "TOPLEFT", X0, -(S.HEAD + 8))
+    a:SetPoint("RIGHT", f, "RIGHT", -X0, 0)
+    a:SetHeight(ALERT_H - 12)
+    a.bg = S.Slice(a, "RocketCard.png", 16, 0)
+    a.icon = a:CreateTexture(nil, "OVERLAY")
+    a.icon:SetAtlas("services-icon-warning")
+    a.icon:SetSize(22, 22)
+    a.icon:SetPoint("TOPLEFT", 12, -12)
+    a.text = a:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    a.text:SetPoint("TOPLEFT", a.icon, "TOPRIGHT", 8, 0)
+    a.text:SetPoint("RIGHT", a, "RIGHT", -12, 0)
+    a.text:SetJustifyH("LEFT")
+    a.all = S.NewButton(a, L["Restore all"], 150)
+    a.all:SetPoint("BOTTOMLEFT", 44, 12)
+    a.all:SetScript("OnClick", function()
+        local lost = Lost()
+        if not lost then return end
+        local which = {}
+        for part in pairs(lost.parts) do which[part] = true end
+        ns.Guard.Restore(lost.prev, which)
+    end)
+    a.choose = S.NewButton(a, L["Choose what to restore"], 190)
+    a.choose:SetPoint("LEFT", a.all, "RIGHT", 8, 0)
+    a.choose:SetScript("OnClick", function()
+        local lost = Lost()
+        if not lost then return end
+        selected = lost.prev.id
+        for _, part in ipairs(ns.Snap.PARTS) do parts[part] = lost.parts[part] and true or false end
+        ns.RefreshWindow()
+    end)
+    a.keep = S.NewButton(a, L["Keep it so"], 130)
+    a.keep:SetPoint("LEFT", a.choose, "RIGHT", 8, 0)
+    a.keep:SetScript("OnClick", function() ns.Guard.Keep() end)
+    f.alert = a
+
+    -- the content, under the alert when there is one
+    local c = CreateFrame("Frame", nil, f)
+    c:SetPoint("LEFT")
+    c:SetPoint("RIGHT")
+    c:SetHeight(BASE_H - S.HEAD - 40)
+    f.content = c
+
+    S.Section(c, X0, 0, LIST_W, L["Versions"])
+    BuildRows(f)
+    f.empty = c:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    f.empty:SetPoint("TOPLEFT", X0 + 10, -56)
+    f.empty:SetWidth(LIST_W - 20)
+    f.empty:SetJustifyH("LEFT")
+    f.empty:SetText(L["No copy yet: the first one is taken by itself a few seconds after you enter the world."])
+    local by = -48 - ROWS * ROW_H - 6
+    local _, save = S.Button(c, X0, by, 130, L["Save version"], L["Keeps the setup as it is now, with a name of yours (for example: Otto v2)."], function()
+        AskName(L["Name of this version:"], "", function(name)
+            if name == "" then return end
+            local v = ns.Guard.Save(ns.Snap.Capture(), "named", name)
+            selected = v.id
+            ns.Print(L["Version saved: %s."]:format(name))
+        end)
+    end)
+    f.save = save
+    local _, rename = S.Button(c, X0 + 138, by, 120, L["Rename"], nil, function()
+        local v = Sel()
+        if not v then return end
+        AskName(L["New name:"], v.name or "", function(name) ns.Guard.Rename(v.id, name) end)
+    end)
+    f.rename = rename
+    local _, del = S.Button(c, X0 + 266, by, 120, ns.G("DELETE", "Delete"), nil, function()
+        local v = Sel()
+        if not v then return end
+        S.Ask("ROCKETGUARD_DELETE", {
+            text = L["Delete %s?"]:format(ns.Guard.VersionName(v)),
+            buttons = { { text = ns.G("DELETE", "Delete"), onClick = function()
+                ns.Guard.Delete(v.id)
+                selected = nil
+            end }, { text = ns.G("CANCEL", "Cancel") } },
+        })
+    end)
+    f.delete = del
+
+    -- what to restore
+    local y = S.Section(c, COL, 0, W - COL - X0, L["Restore"])
+    f.checks = {}
+    for _, part in ipairs(ns.Snap.PARTS) do
+        local chk
+        y, chk = S.Check(c, COL, y, COL + 200, ns.Guard.PART_NAMES[part], nil,
+            function() return parts[part] end, function(v) parts[part] = v end)
+        f.checks[part] = chk
+    end
+    local _, restore = S.Button(c, COL + 12, y - 4, 230, L["Restore the chosen version"], L["Puts the checked parts of the version chosen on the left back; how it is now is kept first, to undo."], function()
+        local v = Sel()
+        if not v then return ns.Print(L["Choose a version in the list first."]) end
+        ns.Guard.Restore(v, parts)
+    end)
+    f.restore = restore
+    local _, undo = S.Button(c, COL + 12, y - 40, 230, L["Undo the last restore"], nil, function() ns.Guard.Undo() end)
+    f.undo = undo
+
+    -- one character's options for all
+    local sy = by - 44
+    sy = S.Section(c, X0, sy, W - X0 * 2, L["For all characters"])
+    f.shareText = c:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    f.shareText:SetPoint("TOPLEFT", X0 + 12, sy - 2)
+    f.shareText:SetPoint("RIGHT", c, "RIGHT", -X0, 0)
+    f.shareText:SetJustifyH("LEFT")
+    local _, share = S.Button(c, X0 + 12, sy - 40, 330, L["Give this character's options to all"], L["The options the game keeps per character (raid frames in class colour, nameplates, extra action bars, camera...) go to every other character at its next login."], function()
+        ns.Guard.Share()
+    end)
+    f.share = share
+    local _, stop = S.Button(c, X0 + 350, sy - 40, 160, L["Stop giving"], nil, function() ns.Guard.StopShare() end)
+    f.stop = stop
+
+    f.donate = ns.DonateFooter(f)
+    window = f
+    return f
+end
+
+function ns.RefreshWindow()
+    local f = window
+    if not (f and f:IsShown() and ns.db) then return end
+    local lost = Lost()
+    f.head.SetSubtitle(ns.Guard.StateText())
+    f.alert:SetShown(lost ~= nil)
+    f.content:ClearAllPoints()
+    f.content:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -(S.HEAD + 8 + (lost and ALERT_H or 0)))
+    f.content:SetPoint("RIGHT", f, "RIGHT")
+    f:SetHeight(BASE_H + (lost and ALERT_H or 0) + ns.DONATE_ROW)
+    if lost then
+        f.alert.text:SetText(L["The game lost part of your setup since %s: %s."]:format(
+            date("%d/%m %H:%M", lost.prev.time or 0), LostText(lost)))
+    end
+    local list = ns.Guard.List()
+    offset = math.min(offset, math.max(0, #list - ROWS))
+    f.empty:SetShown(#list == 0)
+    for i, r in ipairs(f.rows) do
+        local v = list[i + offset]
+        r:SetShown(v ~= nil)
+        if v then
+            r.id = v.id
+            r.name:SetText(ns.Guard.VersionName(v))
+            r.sub:SetText((v.char or "?") .. " · " .. KindText(v))
+            r.when:SetText(date("%d/%m %H:%M", v.time or 0))
+            r:SetSelected(v.id == selected)
+        end
+    end
+    for part, chk in pairs(f.checks) do chk:SetChecked(parts[part] and true or false) end
+    local has = Sel() ~= nil
+    f.rename:SetEnabled(has)
+    f.delete:SetEnabled(has)
+    f.restore:SetEnabled(has)
+    local share = ns.db.share
+    if share then
+        local n = 0
+        for _ in pairs(share.cvars and share.cvars.list or {}) do n = n + 1 end
+        f.shareText:SetText(L["The options of %s (%d) go to every other character at its next login."]:format(share.from or "?", n))
+    else
+        f.shareText:SetText(L["Set the options on one character, then give them to all: each one gets them at its next login."])
+    end
+    f.stop:SetEnabled(share ~= nil)
+end
+
+function ns.ShowWindow()
+    local f = window or Build()
+    f:Show()
+    ns.RefreshWindow()
+end
+
+function ns.ToggleWindow()
+    if window and window:IsShown() then window:Hide() else ns.ShowWindow() end
+end

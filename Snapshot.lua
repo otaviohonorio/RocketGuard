@@ -1,0 +1,457 @@
+-- RocketGuard | Snapshot.lua
+-- What a copy of the setup holds, how it is read from the game, how it is put back, and how two copies are compared
+-- to tell a LOSS (the game threw the setup away at once) from a change the player made.
+--   editmode: C_EditMode.GetLayouts() (the saved layouts, no presets, and the active one) + GetAccountSettings()
+--   bindings: every command's keys (GetNumBindings/GetBinding) and which set is in use (account or character)
+--   macros:   the account's and the character's (GetMacroInfo), by name
+--   bars:     each action slot (GetActionInfo; a macro by its name), with the class and specialization
+--   cvars:    every option changed from the game's default (ConsoleGetAllCommands + C_CVar.GetCVarInfo), the
+--             character's ones marked, minus the game's own bookkeeping (what is tracked, collapsed, seen...)
+-- Restoring the Edit Mode writes through C_EditMode (the presets in front, as the game's EditModeManager saves them)
+-- and asks for a UI reload: the Edit Mode frame keeps its own copy, and we never call its methods (taint).
+local ADDON, ns = ...
+
+local Snap = {}
+ns.Snap = Snap
+
+Snap.PARTS = { "editmode", "bindings", "macros", "bars", "cvars" }
+Snap.SLOTS = 180                     -- the action slots of the player's bars (1..180)
+Snap.MAX_ACCOUNT_MACROS = 120        -- the game's limits (MAX_ACCOUNT_MACROS; the character's 30, a constant of the
+Snap.MAX_CHARACTER_MACROS = 30       -- macro window the client does not export as a global)
+Snap.NUM_PRESETS = 2                 -- Modern and Classic: the layouts the game puts in front of the saved ones
+
+local function G(name) return rawget(_G, name) end
+
+local function Copy(t)
+    if type(t) ~= "table" then return t end
+    local out = {}
+    for k, v in pairs(t) do out[k] = Copy(v) end
+    return out
+end
+Snap.Copy = Copy
+
+---This character's key: "Name-Realm".
+function Snap.CharKey()
+    local okN, name = pcall(G("UnitName") or function() end, "player")
+    local okR, realm = pcall(G("GetRealmName") or function() end)
+    name, realm = okN and ns.Plain(name), okR and ns.Plain(realm)
+    if type(name) ~= "string" or name == "" then return nil end
+    return name .. "-" .. (type(realm) == "string" and realm or "")
+end
+
+---Whether the player is in the normal game: not in another game mode (Talebound, where the 12.1.7 defect happens).
+function Snap.Standard()
+    local GR = G("C_GameRules")
+    local ok, mode = pcall(GR and GR.GetActiveGameMode or function() end)
+    mode = ok and ns.Plain(mode)
+    local E = G("Enum") and G("Enum").GameMode
+    if type(mode) == "number" and E and type(E.Standard) == "number" and mode ~= E.Standard then return false end
+    local okR, realm = pcall(G("GetRealmName") or function() end)
+    if okR and realm == "Talebound" then return false end
+    return true
+end
+
+--------------------------------------------------------------------------------
+-- Reading
+--------------------------------------------------------------------------------
+local function ReadEditMode()
+    local EM = G("C_EditMode")
+    if not (EM and EM.GetLayouts) then return nil end
+    local ok, info = pcall(EM.GetLayouts)
+    if not (ok and type(info) == "table" and type(info.layouts) == "table") then return nil end
+    local okA, account = pcall(EM.GetAccountSettings or function() end)
+    return { layouts = Copy(info.layouts), active = info.activeLayout,
+             account = okA and type(account) == "table" and Copy(account) or nil }
+end
+
+local function ReadBindings()
+    if not (G("GetNumBindings") and G("GetBinding")) then return nil end
+    local okS, set = pcall(G("GetCurrentBindingSet") or function() end)
+    local map, n = {}, 0
+    for i = 1, GetNumBindings() do
+        local cmd, _, k1, k2 = GetBinding(i)
+        if type(cmd) == "string" and (k1 or k2) then
+            map[cmd] = { k1, k2 }
+            n = n + (k1 and 1 or 0) + (k2 and 1 or 0)
+        end
+    end
+    return { set = okS and set or nil, map = map, n = n }
+end
+
+local function ReadMacros()
+    if not (G("GetNumMacros") and G("GetMacroInfo")) then return nil end
+    local nA, nC = GetNumMacros()
+    local out = { account = {}, char = {} }
+    for i = 1, nA or 0 do
+        local name, icon, body = GetMacroInfo(i)
+        if name then out.account[#out.account + 1] = { name = name, icon = icon, body = body or "" } end
+    end
+    for i = Snap.MAX_ACCOUNT_MACROS + 1, Snap.MAX_ACCOUNT_MACROS + (nC or 0) do
+        local name, icon, body = GetMacroInfo(i)
+        if name then out.char[#out.char + 1] = { name = name, icon = icon, body = body or "" } end
+    end
+    return out
+end
+
+local function ReadBars()
+    if not G("GetActionInfo") then return nil end
+    local slots, n = {}, 0
+    for s = 1, Snap.SLOTS do
+        local t, id, sub = GetActionInfo(s)
+        t, id = ns.Plain(t), ns.Plain(id)
+        if t then
+            local e = { t = t, id = id, sub = ns.Plain(sub) }
+            if t == "macro" and G("GetActionText") then e.name = ns.Plain(GetActionText(s)) end
+            slots[s] = e
+            n = n + 1
+        end
+    end
+    local okC, _, cls = pcall(G("UnitClass") or function() end, "player")
+    local okS, spec = pcall(G("GetSpecialization") or function() end)
+    return { slots = slots, n = n, class = okC and cls or nil, spec = okS and spec or nil }
+end
+
+-- The game's own bookkeeping in the options: what is tracked, collapsed, seen, the last choice of a list... It is not
+-- the player's setup, and copying it to another character would be wrong.
+local NOISE = { "^tracked", "^hardTracked", "[Cc]ollapsed", "^closed", "[Tt]utorial", "^EJ", "^last", "^seen",
+                "^unlocked", "^num", "^garrison", "^orderHall", "^cameraSaved", "^savedClass", "^maxLevelSpecs",
+                "^lfgSelected", "^minimapShapeshift", "NeedsTurnStrafe", "^gx", "^shop", "^petJournal", "^splash",
+                "[Tt]imestamp", "^addFriendInfo", "^playerStatLeft", "^showTokenFrame", "^transmog", "^wardrobe",
+                "^currency", "^reputation", "^professions", "^flagged", "^tts", "^lastSelected", "Seen$", "Shown$" }
+
+function Snap.Noise(name)
+    for _, p in ipairs(NOISE) do
+        if name:find(p) then return true end
+    end
+    return false
+end
+
+local function CVarInfo(name)
+    local CV = G("C_CVar")
+    if not (CV and CV.GetCVarInfo) then return nil end
+    local ok, value, default, _, char, locked, secure, readOnly = pcall(CV.GetCVarInfo, name)
+    if not ok or value == nil then return nil end
+    return value, default, char, locked or secure or readOnly
+end
+Snap.CVarInfo = CVarInfo
+
+local function ReadCVars()
+    local all = G("ConsoleGetAllCommands")
+    if not all then return nil end
+    local ok, list = pcall(all)
+    if not (ok and type(list) == "table") then return nil end
+    local out, n = {}, 0
+    for _, c in ipairs(list) do
+        local name = c.command
+        if c.commandType == 0 and type(name) == "string" and not Snap.Noise(name) then
+            local value, default, char, blocked = CVarInfo(name)
+            if value ~= nil and value ~= default and not blocked then
+                out[name] = { v = value, c = char and true or nil }
+                n = n + 1
+            end
+        end
+    end
+    return { list = out, n = n }
+end
+
+local READ = { editmode = ReadEditMode, bindings = ReadBindings, macros = ReadMacros, bars = ReadBars, cvars = ReadCVars }
+
+---A copy of the whole setup as it is now.
+function Snap.Capture()
+    local s = { time = time(), char = Snap.CharKey() }
+    for _, part in ipairs(Snap.PARTS) do
+        local ok, v = pcall(READ[part])
+        s[part] = ok and v or nil
+    end
+    return s
+end
+
+---A short text that changes when the setup changes (an automatic copy is only kept when it is different).
+function Snap.Signature(s)
+    local t = {}
+    local em = s.editmode
+    if em then
+        t[#t + 1] = "a" .. tostring(em.active)
+        for _, l in ipairs(em.layouts or {}) do
+            t[#t + 1] = tostring(l.layoutName) .. ":" .. #(l.systems or {})
+            for _, sys in ipairs(l.systems or {}) do
+                local a = sys.anchorInfo or {}
+                t[#t + 1] = string.format("%s.%s.%s.%s", tostring(sys.system), tostring(sys.systemIndex),
+                    tostring(a.offsetX), tostring(a.offsetY))
+                for _, st in ipairs(sys.settings or {}) do t[#t + 1] = tostring(st.setting) .. "=" .. tostring(st.value) end
+            end
+        end
+    end
+    local b = s.bindings
+    if b then
+        local keys = {}
+        for cmd, k in pairs(b.map) do keys[#keys + 1] = cmd .. "=" .. tostring(k[1]) .. "/" .. tostring(k[2]) end
+        table.sort(keys)
+        t[#t + 1] = table.concat(keys, ",")
+    end
+    local m = s.macros
+    if m then
+        for _, scope in ipairs({ "account", "char" }) do
+            for _, e in ipairs(m[scope]) do t[#t + 1] = e.name .. "#" .. tostring(e.icon) .. "#" .. e.body end
+        end
+    end
+    local bars = s.bars
+    if bars then
+        for slot = 1, Snap.SLOTS do
+            local e = bars.slots[slot]
+            if e then t[#t + 1] = slot .. e.t .. tostring(e.id) .. tostring(e.name) end
+        end
+    end
+    local cv = s.cvars
+    if cv then
+        local keys = {}
+        for name, e in pairs(cv.list) do keys[#keys + 1] = name .. "=" .. tostring(e.v) end
+        table.sort(keys)
+        t[#t + 1] = table.concat(keys, ",")
+    end
+    return table.concat(t, "|")
+end
+
+--------------------------------------------------------------------------------
+-- Comparing: a LOSS is the game throwing much of a part away at once, never one change the player made
+--------------------------------------------------------------------------------
+local function LayoutNames(em)
+    local out = {}
+    for _, l in ipairs(em and em.layouts or {}) do
+        if l.layoutName then out[l.layoutName] = true end
+    end
+    return out
+end
+
+---What each part lost from `prev` to `cur`: { [part] = { count = n, names = {...} } }, only the parts that lost.
+function Snap.Loss(prev, cur)
+    local lost = {}
+    if not (prev and cur) then return lost end
+    -- Edit Mode: the player's layouts gone (the defect leaves only the game's presets), or most of them
+    if prev.editmode and cur.editmode then
+        local before, now = LayoutNames(prev.editmode), LayoutNames(cur.editmode)
+        local nBefore, missing = 0, {}
+        for name in pairs(before) do
+            nBefore = nBefore + 1
+            if not now[name] then missing[#missing + 1] = name end
+        end
+        table.sort(missing)
+        local backToPreset = (tonumber(prev.editmode.active) or 0) > Snap.NUM_PRESETS
+            and (tonumber(cur.editmode.active) or 0) <= Snap.NUM_PRESETS and #missing > 0
+        if nBefore > 0 and (#missing * 2 >= nBefore or backToPreset) then
+            lost.editmode = { count = #missing, names = missing }
+        end
+    end
+    -- Key bindings: most of the player's keys changed at once
+    if prev.bindings and cur.bindings and prev.bindings.n >= 10 then
+        local changed = 0
+        for cmd, k in pairs(prev.bindings.map) do
+            local now = cur.bindings.map[cmd]
+            if not now or now[1] ~= k[1] or now[2] ~= k[2] then changed = changed + 1 end
+        end
+        local cmds = 0
+        for _ in pairs(prev.bindings.map) do cmds = cmds + 1 end
+        if changed >= math.max(5, cmds * 0.5) then lost.bindings = { count = changed } end
+    end
+    -- Macros: many gone or rewritten (the defect brought back macros from years before)
+    if prev.macros and cur.macros then
+        local n, changed = 0, 0
+        for _, scope in ipairs({ "account", "char" }) do
+            local now = {}
+            for _, e in ipairs(cur.macros[scope]) do now[e.name] = e end
+            for _, e in ipairs(prev.macros[scope]) do
+                n = n + 1
+                local m = now[e.name]
+                if not m or m.body ~= e.body then changed = changed + 1 end
+            end
+        end
+        if n >= 3 and changed >= math.max(3, n * 0.5) then lost.macros = { count = changed } end
+    end
+    -- Action bars (the same class and specialization only): most buttons empty at once
+    if prev.bars and cur.bars and prev.bars.class == cur.bars.class and prev.bars.spec == cur.bars.spec
+        and prev.bars.n >= 12 and cur.bars.n <= prev.bars.n * 0.5 then
+        lost.bars = { count = prev.bars.n - cur.bars.n }
+    end
+    -- Options: many back to the game's default at once
+    if prev.cvars and cur.cvars and prev.cvars.n >= 5 then
+        local back = 0
+        for name, e in pairs(prev.cvars.list) do
+            local now = cur.cvars.list[name]
+            if not now then back = back + 1 end
+        end
+        if back >= math.max(5, prev.cvars.n * 0.5) then lost.cvars = { count = back } end
+    end
+    return lost
+end
+
+--------------------------------------------------------------------------------
+-- Putting back (out of combat; the caller makes sure: ns.WhenSafe)
+--------------------------------------------------------------------------------
+local APPLY = {}
+
+---The Edit Mode: the saved layouts with the game's presets in front, the active one, the account settings.
+---Returns true: the UI must be reloaded to show it.
+function APPLY.editmode(em)
+    local EM = G("C_EditMode")
+    if not (EM and EM.SaveLayouts and em and em.layouts) then return false, "no api" end
+    local layouts = {}
+    local PM = G("EditModePresetLayoutManager")
+    local okP, presets = pcall(function() return PM:GetCopyOfPresetLayouts() end)
+    if okP and type(presets) == "table" then
+        for _, p in ipairs(presets) do layouts[#layouts + 1] = p end
+    end
+    for _, l in ipairs(em.layouts) do layouts[#layouts + 1] = Copy(l) end
+    local ok, err = pcall(EM.SaveLayouts, { layouts = layouts, activeLayout = em.active })
+    if not ok then return false, err end
+    if em.active and EM.SetActiveLayout then pcall(EM.SetActiveLayout, em.active) end
+    if em.account and EM.SetAccountSetting then
+        for _, a in ipairs(em.account) do pcall(EM.SetAccountSetting, a.setting, a.value) end
+    end
+    return true, nil, true
+end
+
+function APPLY.bindings(b)
+    if not (b and G("SetBinding") and G("SaveBindings")) then return false, "no api" end
+    -- the keys that are not in the copy are cleared, then the copy's keys are bound
+    for i = 1, GetNumBindings() do
+        local cmd, _, k1, k2 = GetBinding(i)
+        local want = b.map[cmd]
+        for _, k in ipairs({ k1, k2 }) do
+            if k and not (want and (want[1] == k or want[2] == k)) then pcall(SetBinding, k) end
+        end
+    end
+    for cmd, keys in pairs(b.map) do
+        for i = 1, 2 do
+            if keys[i] then pcall(SetBinding, keys[i], cmd) end
+        end
+    end
+    local set = b.set or (G("GetCurrentBindingSet") and GetCurrentBindingSet()) or 1
+    pcall(SaveBindings, set)
+    return true
+end
+
+function APPLY.macros(m)
+    if not (m and G("GetMacroInfo") and G("CreateMacro") and G("EditMacro")) then return false, "no api" end
+    local failed = 0
+    for _, scope in ipairs({ "account", "char" }) do
+        local perChar = scope == "char"
+        local first = perChar and Snap.MAX_ACCOUNT_MACROS + 1 or 1
+        local nA, nC = GetNumMacros()
+        local count = perChar and (nC or 0) or (nA or 0)
+        local index = {}
+        for i = first, first + count - 1 do
+            local name = GetMacroInfo(i)
+            if name then index[name] = i end
+        end
+        for _, e in ipairs(m[scope] or {}) do
+            local i = index[e.name]
+            if i then
+                local _, icon, body = GetMacroInfo(i)
+                if body ~= e.body or icon ~= e.icon then
+                    if not pcall(EditMacro, i, e.name, e.icon, e.body) then failed = failed + 1 end
+                end
+            else
+                local limit = perChar and Snap.MAX_CHARACTER_MACROS or Snap.MAX_ACCOUNT_MACROS
+                local _, nowC = GetNumMacros()
+                local now = perChar and (nowC or 0) or (select(1, GetNumMacros()) or 0)
+                if now >= limit or not pcall(CreateMacro, e.name, e.icon, e.body, perChar) then failed = failed + 1 end
+            end
+        end
+    end
+    return true, failed > 0 and failed or nil
+end
+
+local function PickUp(e)
+    local CS, CI = G("C_Spell"), G("C_Item")
+    if e.t == "spell" then
+        if CS and CS.PickupSpell then return pcall(CS.PickupSpell, e.id) end
+        return pcall(G("PickupSpell"), e.id)
+    elseif e.t == "macro" then
+        return pcall(G("PickupMacro"), e.name or e.id)
+    elseif e.t == "item" then
+        if CI and CI.PickupItem then return pcall(CI.PickupItem, e.id) end
+        return pcall(G("PickupItem"), e.id)
+    elseif e.t == "summonmount" then
+        local MJ = G("C_MountJournal")
+        local ok, _, spellID = pcall(MJ and MJ.GetMountInfoByID or function() end, e.id)
+        if ok and spellID and CS and CS.PickupSpell then return pcall(CS.PickupSpell, spellID) end
+    elseif e.t == "summonpet" then
+        local PJ = G("C_PetJournal")
+        if PJ and PJ.PickupPet then return pcall(PJ.PickupPet, e.id) end
+    elseif e.t == "equipmentset" then
+        local ES = G("C_EquipmentSet")
+        if ES and ES.GetEquipmentSetID and ES.PickupEquipmentSet then
+            local ok, id = pcall(ES.GetEquipmentSetID, e.id)
+            if ok and id then return pcall(ES.PickupEquipmentSet, id) end
+        end
+    end
+    return false
+end
+
+---The action buttons, slot by slot (only the slots that differ). Returns how many could not be put back.
+function APPLY.bars(b)
+    if not (b and G("PlaceAction") and G("PickupAction") and G("ClearCursor")) then return false, "no api" end
+    local failed = 0
+    for slot = 1, Snap.SLOTS do
+        local want = b.slots[slot]
+        local t, id = GetActionInfo(slot)
+        local same = want and t == want.t and id == want.id or (not want and not t)
+        if not same then
+            ClearCursor()
+            if want then
+                PickUp(want)
+                local onCursor = G("GetCursorInfo") and GetCursorInfo()
+                if onCursor then PlaceAction(slot) else failed = failed + 1 end
+            else
+                PickupAction(slot)
+            end
+            ClearCursor()
+        end
+    end
+    return true, failed > 0 and failed or nil
+end
+
+---The options: the copy's values; the ones changed since (and not the game's bookkeeping) back to the default.
+---`onlyChar`: the character's options only (giving one character's options to the others).
+function APPLY.cvars(cv, onlyChar)
+    local set = G("SetCVar") or (G("C_CVar") and G("C_CVar").SetCVar)
+    if not (cv and set) then return false, "no api" end
+    for name, e in pairs(cv.list) do
+        if not onlyChar or e.c then
+            local value = CVarInfo(name)
+            if value ~= nil and value ~= e.v then pcall(set, name, e.v) end
+        end
+    end
+    if not onlyChar then
+        local now = ReadCVars()
+        for name in pairs(now and now.list or {}) do
+            if not cv.list[name] then
+                local _, default = CVarInfo(name)
+                if default ~= nil then pcall(set, name, default) end
+            end
+        end
+    end
+    return true
+end
+
+Snap.APPLY = APPLY
+
+---Puts the chosen parts of a copy back. Returns { [part] = { ok, problem } } and whether the UI must be reloaded.
+function Snap.Apply(s, parts)
+    local result, reload = {}, false
+    for _, part in ipairs(Snap.PARTS) do
+        if parts[part] and s[part] then
+            if part == "bars" and s.bars.class then
+                -- another class's buttons would be spells this character does not have
+                local _, _, cls = pcall(G("UnitClass") or function() end, "player")
+                if cls ~= s.bars.class then result.bars = { ok = false, problem = "class" } end
+            end
+            if not result[part] then
+                local ok, a, b, c = pcall(APPLY[part], s[part])
+                result[part] = { ok = ok and a, problem = (not ok and a) or b }
+                if ok and c then reload = true end
+            end
+        end
+    end
+    return result, reload
+end
