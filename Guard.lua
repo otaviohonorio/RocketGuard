@@ -402,15 +402,54 @@ function Guard.Remind()
     })
 end
 
+-- (03/12/2026, the user: "não dá para perguntar logo depois que mudou e fechou as janelas?") The question comes when the
+-- window of the change CLOSES: leaving the Edit Mode (the game's EventRegistry "EditMode.Exit"), the Options with the key
+-- bindings ("SettingsPanel.OnHide"), the Macros window (its OnHide). A change made with none of them open (another
+-- addon) still asks after a quiet moment.
+local function SetupWindowOpen()
+    for _, name in ipairs({ "EditModeManagerFrame", "SettingsPanel", "MacroFrame" }) do
+        local f = rawget(_G, name)
+        if type(f) == "table" and f.IsShown and f:IsShown() then return true end
+    end
+    return false
+end
+
 local function RemindSoon()
     if not Guard.ready or remindPending then return end
     remindPending = true
     C_Timer.After(Guard.REMIND_QUIET, function()
         remindPending = false
+        if SetupWindowOpen() then return end          -- the question comes when it closes
         if InCombatLockdown and InCombatLockdown() then return RemindSoon() end
         Guard.Remind()
     end)
 end
+
+local function WindowClosed()
+    if not Guard.ready then return end
+    C_Timer.After(0.3, function()
+        if InCombatLockdown and InCombatLockdown() then return RemindSoon() end
+        Guard.Remind()
+    end)
+end
+Guard.WindowClosed = WindowClosed
+
+local macroHooked
+local function HookMacroFrame()
+    local f = rawget(_G, "MacroFrame")
+    if macroHooked or type(f) ~= "table" or not f.HookScript then return end
+    macroHooked = true
+    f:HookScript("OnHide", WindowClosed)
+end
+ns.On("PLAYER_LOGIN", function()
+    local ER = rawget(_G, "EventRegistry")
+    if ER and ER.RegisterCallback then
+        pcall(ER.RegisterCallback, ER, "EditMode.Exit", WindowClosed, Guard)
+        pcall(ER.RegisterCallback, ER, "SettingsPanel.OnHide", WindowClosed, Guard)
+    end
+    HookMacroFrame()
+end)
+ns.On("ADDON_LOADED", function(name) if name == "Blizzard_MacroUI" then HookMacroFrame() end end)
 Guard.RemindSoon = RemindSoon
 ns.On("UPDATE_BINDINGS", RemindSoon)
 ns.On("UPDATE_MACROS", RemindSoon)
