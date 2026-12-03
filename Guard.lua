@@ -367,7 +367,7 @@ ns.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
     end
 end)
 ns.On("EDIT_MODE_LAYOUTS_UPDATED", function()
-    if not Guard.ready then FirstLook() else RemindSoon() end
+    if not Guard.ready then FirstLook() else Guard.RemindSoon() end
 end)
 
 -- (03/12/2026, the user: "muita gente sai no alt f4 do jogo") THE "SAVE NOW" NOTICE. The addon's file reaches the disk
