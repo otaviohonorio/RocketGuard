@@ -27,7 +27,8 @@ local function Sel() return selected and ns.Guard.Find(selected) or nil end
 local function KindText(v)
     if v.kind == "named" then return L["Saved by you"] end
     -- (03/12/2026, the user) a "before" copy is the state BEFORE a fix: restoring it brings the problem back
-    if v.kind == "before" then return L["restoring it undoes the fix"] end
+    if v.kind == "before" and v.gameChanged then return L["restoring it brings the problem back"] end
+    if v.kind == "before" then return L["restoring it undoes the restore"] end
     if v.kind == "before" then return L["Before a restore"] end
     return L["Automatic"]
 end

@@ -66,15 +66,19 @@ end
 ---user, 03/12/2026: the old "Before restoring" ones stayed without the red.
 function Guard.MarkOldBefores()
     for _, v in ipairs(Versions()) do
-        if v.kind == "before" and v.gameChanged == nil and not v.checkedOld then
-            v.checkedOld = true
+        -- checkedOld 2: the rule of 03/12 (night) -- a "before" with no copy before it counts as changed by the game
+        if v.kind == "before" and v.gameChanged == nil and v.checkedOld ~= 2 then
+            v.checkedOld = 2
             local prev
             for _, a in ipairs(Versions()) do
                 if a.kind == "auto" and a.char == v.char and (a.time or 0) <= (v.time or 0)
                     and (not prev or (a.time or 0) > (prev.time or 0)
                          or ((a.time or 0) == (prev.time or 0) and (a.id or 0) > (prev.id or 0))) then prev = a end
             end
-            if prev then
+            -- no copy before it: the first version kept "before" copies only when restoring over a change the game made
+            if not prev then
+                v.gameChanged = true
+            else
                 local c = Snap.Changed(prev, v)
                 if c.editmode or c.bindings or c.macros then v.gameChanged = true end
             end
@@ -269,7 +273,7 @@ function Guard.VersionName(v)
     local when = date("%d/%m %H:%M", v.time or 0)
     if v.kind == "named" and v.name then return v.name end
     if v.kind == "before" and v.gameChanged then return L["Changed by the game (%s)"]:format(when) end
-    if v.kind == "before" then return L["Before restoring (%s)"]:format(when) end
+    if v.kind == "before" then return L["Before the restore (%s)"]:format(when) end
     return L["Automatic copy (%s)"]:format(when)
 end
 
