@@ -1,7 +1,7 @@
 -- RocketGuard | Guard.lua
 -- The copies and the watch. Every copy is a version in RocketGuardDB.versions: "named" (the player saved it: "Otto
--- v2"), "auto" (taken by itself when the setup changes and nothing was lost; the last one of each character is its
--- LAST GOOD copy) and "before" (how the setup was just before a restore: the undo).
+-- v2"), "auto" (taken by itself at login and when leaving, when the setup changed and nothing was lost; the last one of
+-- each character is its LAST GOOD copy; 3 kept by default, the player chooses) and "before" (how the setup was just before a restore: the undo).
 -- At login (and /reload) it waits for the Edit Mode to load, reads the setup and compares it with the character's last
 -- good copy (Snapshot.lua, Snap.Loss): a big loss at once opens the window with what was lost and the choice to put it
 -- back; no loss, the copy becomes the new last good one. In another game mode (Talebound) it does nothing.
@@ -13,7 +13,6 @@ local Guard = {}
 ns.Guard = Guard
 
 Guard.SETTLE = 4        -- seconds after the Edit Mode loaded, before reading (the bindings and macros arrive late)
-Guard.QUIET = 20        -- seconds without changes before an automatic copy is taken
 Guard.KEEP_BEFORE = 3   -- undo copies kept per character
 
 Guard.lost = nil        -- { prev = version, cur = copy, parts = Snap.Loss(...) } while the player has not decided
@@ -60,6 +59,12 @@ local function Prune(kind, char, keep)
         local _, at = Guard.Find(list[i].id)
         if at then table.remove(Versions(), at) end
     end
+end
+
+---Each character's automatic copies down to the limit the player chose (3 by default).
+function Guard.PruneAll()
+    for key in pairs(ns.db.chars) do Prune("auto", key, math.max(1, tonumber(ns.db.autoKeep) or 3)) end
+    if ns.RefreshWindow then ns.RefreshWindow() end
 end
 
 ---Keeps a copy as a version. `kind`: "named", "auto" or "before".
@@ -281,18 +286,6 @@ function Guard.Check(opening)
     return nil
 end
 
-local pending
-local function Soon()
-    if not Guard.ready or Guard.lost or pending then return end
-    pending = true
-    C_Timer.After(Guard.QUIET, function()
-        pending = false
-        if InCombatLockdown and InCombatLockdown() then return Soon() end
-        Guard.Check()
-    end)
-end
-Guard.Soon = Soon
-
 local function FirstLook()
     if Guard.ready then return end
     C_Timer.After(Guard.SETTLE, function()
@@ -311,7 +304,7 @@ local function FirstLook()
             if v.kind == "named" and v.name and newest[v.name] ~= v then table.remove(Versions(), i) end
         end
         -- the automatic copies beyond the limit (a smaller limit, or the first version's 10) go
-        for key in pairs(ns.db.chars) do Prune("auto", key, math.max(1, tonumber(ns.db.autoKeep) or 3)) end
+        Guard.PruneAll()
         Guard.Check(true)
     end)
 end
@@ -328,10 +321,18 @@ ns.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
     end
 end)
 ns.On("EDIT_MODE_LAYOUTS_UPDATED", function()
-    if not Guard.ready then FirstLook() else Soon() end
+    if not Guard.ready then FirstLook() end
 end)
--- the player changing the setup: a new automatic copy after a quiet moment
-ns.On("UPDATE_BINDINGS", Soon)
-ns.On("UPDATE_MACROS", Soon)
-ns.On("ACTIONBAR_SLOT_CHANGED", Soon)
-ns.On("CVAR_UPDATE", Soon)
+
+-- (03/12/2026, the user) THE AUTOMATIC COPIES ONLY AT THE START AND THE END OF A SESSION: at login (the look above)
+-- and when leaving -- logout, /reload, another character. While playing nothing is taken: setting up the bars made a
+-- copy at every pause (10 in 7 minutes). The game writes the addon's file right after PLAYER_LOGOUT.
+ns.On("PLAYER_LOGOUT", function()
+    if not (Guard.ready and ns.db and not Guard.lost and Snap.Standard()) then return end
+    local ok, cur = pcall(Snap.Capture)
+    if ok and cur and cur.char then
+        local good = Guard.LastGood(cur.char)
+        -- a loss is never kept as good (the defect can happen while leaving)
+        if not (good and next(Snap.Loss(good, cur))) then Guard.SaveAuto(cur) end
+    end
+end)
