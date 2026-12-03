@@ -367,8 +367,53 @@ ns.On("PLAYER_ENTERING_WORLD", function(isLogin, isReload)
     end
 end)
 ns.On("EDIT_MODE_LAYOUTS_UPDATED", function()
-    if not Guard.ready then FirstLook() end
+    if not Guard.ready then FirstLook() else RemindSoon() end
 end)
+
+-- (03/12/2026, the user: "muita gente sai no alt f4 do jogo") THE "SAVE NOW" NOTICE. The addon's file reaches the disk
+-- only when the game is left through the menu, the character changes or the UI reloads; Alt+F4 or a crash loses what was
+-- only in memory, the copies included (and the game's own bindings and macros of that session). So when the player
+-- changes the Edit Mode, the key bindings or the macros, a quiet moment later a small notice offers to write it now: one
+-- click reloads the UI (the game allows a reload only from the player's click), which writes the game's files and ours.
+Guard.REMIND_QUIET = 15
+local remindPending, remindedSig
+
+local function SetupSig(copy)
+    local part = { editmode = copy.editmode, bindings = copy.bindings, macros = copy.macros }
+    return Snap.Signature(part)
+end
+Guard.SetupSig = SetupSig
+
+function Guard.Remind()
+    if not (ns.db and Guard.ready) or Guard.lost or ns.db.remind == false or not Snap.Standard() then return end
+    local cur = Snap.Capture()
+    local good = Guard.LastGood(cur.char)
+    if not good then return end
+    local sig = SetupSig(cur)
+    if sig == SetupSig(good) or sig == remindedSig then return end
+    remindedSig = sig
+    if not (ns.Style and ns.Style.Ask) then return end
+    ns.Style.Ask("ROCKETGUARD_SAVE_NOW", {
+        text = L["You changed your setup. Write it now? The interface reloads in a few seconds; after that, closing the game with Alt+F4 loses nothing."],
+        buttons = {
+            { text = L["Write now"], onClick = function() ReloadUI() end },
+            { text = L["Later"] },
+        },
+    })
+end
+
+local function RemindSoon()
+    if not Guard.ready or remindPending then return end
+    remindPending = true
+    C_Timer.After(Guard.REMIND_QUIET, function()
+        remindPending = false
+        if InCombatLockdown and InCombatLockdown() then return RemindSoon() end
+        Guard.Remind()
+    end)
+end
+Guard.RemindSoon = RemindSoon
+ns.On("UPDATE_BINDINGS", RemindSoon)
+ns.On("UPDATE_MACROS", RemindSoon)
 
 -- (03/12/2026, the user) THE AUTOMATIC COPIES ONLY AT THE START AND THE END OF A SESSION: at login (the look above)
 -- and when leaving -- logout, /reload, another character. While playing nothing is taken: setting up the bars made a
