@@ -238,8 +238,22 @@ function Snap.Loss(prev, cur)
         table.sort(missing)
         local backToPreset = (tonumber(prev.editmode.active) or 0) > Snap.NUM_PRESETS
             and (tonumber(cur.editmode.active) or 0) <= Snap.NUM_PRESETS and #missing > 0
-        if nBefore > 0 and (#missing * 2 >= nBefore or backToPreset) then
-            lost.editmode = { count = #missing, names = missing }
+        -- a layout that is still there but lost frames (03/12/2026, the user's account: leaving Talebound kept "Otto"
+        -- but took 11 of its frames away, the action bar and the bags among them)
+        local broken = {}
+        local nowByName = {}
+        for _, l in ipairs(cur.editmode.layouts or {}) do if l.layoutName then nowByName[l.layoutName] = l end end
+        for _, l in ipairs(prev.editmode.layouts or {}) do
+            local n = l.layoutName and nowByName[l.layoutName]
+            local a, b = #(l.systems or {}), n and #(n.systems or {}) or 0
+            if n and a >= 5 and (a - b >= 3 or b < a * 0.85) then broken[#broken + 1] = l.layoutName end
+        end
+        table.sort(broken)
+        if nBefore > 0 and (#missing * 2 >= nBefore or backToPreset or #broken > 0) then
+            local names = {}
+            for _, n in ipairs(missing) do names[#names + 1] = n end
+            for _, n in ipairs(broken) do names[#names + 1] = n end
+            lost.editmode = { count = #missing + #broken, names = names, broken = broken }
         end
     end
     -- Key bindings: most of the player's keys changed at once
