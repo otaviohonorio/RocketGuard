@@ -298,6 +298,18 @@ local function FirstLook()
     C_Timer.After(Guard.SETTLE, function()
         if Guard.ready then return end
         Guard.ready = true
+        -- two named versions with the same name (made before saving again UPDATED one): the newest stays
+        local newest = {}
+        for _, v in ipairs(Versions()) do
+            if v.kind == "named" and v.name then
+                local n = newest[v.name]
+                if not n or (v.time or 0) > (n.time or 0) then newest[v.name] = v end
+            end
+        end
+        for i = #Versions(), 1, -1 do
+            local v = Versions()[i]
+            if v.kind == "named" and v.name and newest[v.name] ~= v then table.remove(Versions(), i) end
+        end
         -- the automatic copies beyond the limit (a smaller limit, or the first version's 10) go
         for key in pairs(ns.db.chars) do Prune("auto", key, math.max(1, tonumber(ns.db.autoKeep) or 3)) end
         Guard.Check(true)
