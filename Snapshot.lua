@@ -16,8 +16,11 @@ ns.Snap = Snap
 
 Snap.PARTS = { "editmode", "bindings", "macros", "bars", "cvars" }
 Snap.SLOTS = 180                     -- the action slots of the player's bars (1..180)
-Snap.MAX_ACCOUNT_MACROS = 120        -- the game's limits (MAX_ACCOUNT_MACROS; the character's 30, a constant of the
-Snap.MAX_CHARACTER_MACROS = 30       -- macro window the client does not export as a global)
+-- the game's limits of macros: 120 of the account, then the character's 30 (they start at 121), read from the game's
+-- Constants.MacroConsts (MacroConstantsDocumentation; the Macros window, Blizzard_MacroUI.lua, uses the same)
+local MC = rawget(_G, "Constants") and rawget(_G, "Constants").MacroConsts
+Snap.MAX_ACCOUNT_MACROS = MC and tonumber(MC.MAX_ACCOUNT_MACROS) or 120
+Snap.MAX_CHARACTER_MACROS = MC and tonumber(MC.MAX_CHARACTER_MACROS) or 30
 Snap.NUM_PRESETS = 2                 -- Modern and Classic: the layouts the game puts in front of the saved ones
 
 local function G(name) return rawget(_G, name) end
