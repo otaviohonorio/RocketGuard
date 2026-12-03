@@ -205,6 +205,11 @@ local function Build()
         })
     end)
     f.delete = del
+    -- each button right after the one before: a longer word in a language pushes, never covers (03/12, measured)
+    rename:ClearAllPoints()
+    rename:SetPoint("LEFT", save, "RIGHT", 8, 0)
+    del:ClearAllPoints()
+    del:SetPoint("LEFT", rename, "RIGHT", 8, 0)
 
     -- what to restore
     local y = S.Section(c, COL, 0, W - COL - X0, L["Restore"])
@@ -224,7 +229,9 @@ local function Build()
     local _, undo = S.Button(c, COL + 12, y - 40, 230, L["Undo the last restore"], nil, function() ns.Guard.Undo() end)
     f.undo = undo
     -- how many automatic copies each character keeps (3 by default; the user, 03/12/2026)
-    local _, keep = S.Slider(c, COL, y - 80, COL + 130, 100, L["Automatic copies"],
+    -- the name on its own line, the slider under it (the name does not fit beside it: 179 in deDE, measured 03/12)
+    local keepLabel = S.Label(c, COL, y - 78, L["Automatic copies"], W - COL - X0)
+    local _, keep = S.Slider(c, COL, y - 102, COL + 12, 200, L["Automatic copies"],
         L["How many automatic copies each character keeps (taken at login and when leaving the game). Your named versions are never deleted."],
         1, 10, 1, "%d", function() return tonumber(ns.db.autoKeep) or 3 end,
         function(v)
@@ -232,7 +239,8 @@ local function Build()
             ns.Guard.PruneAll()
             ns.RefreshWindow()
         end)
-    f.keepSlider = keep
+    keep.label:SetText("")      -- the slider's own name is the line above
+    f.keepSlider, f.keepLabel = keep, keepLabel
 
     -- one character's options for all
     local sy = by - 44
@@ -247,6 +255,8 @@ local function Build()
     f.share = share
     local _, stop = S.Button(c, X0 + 200, sy - 40, 160, L["Stop copying"], nil, function() ns.Guard.StopShare() end)
     f.stop = stop
+    stop:ClearAllPoints()
+    stop:SetPoint("LEFT", share, "RIGHT", 8, 0)
 
     f.donate = ns.DonateFooter(f)
     window = f
