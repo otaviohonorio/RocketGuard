@@ -217,11 +217,11 @@ local function Build()
     f.shareText:SetPoint("TOPLEFT", X0 + 12, sy - 2)
     f.shareText:SetPoint("RIGHT", c, "RIGHT", -X0, 0)
     f.shareText:SetJustifyH("LEFT")
-    local _, share = S.Button(c, X0 + 12, sy - 40, 330, L["Give this character's options to all"], L["The options the game keeps per character (raid frames in class colour, nameplates, extra action bars, camera...) go to every other character at its next login."], function()
+    local _, share = S.Button(c, X0 + 12, sy - 40, 180, L["Copy to all"], L["The options the game keeps per character (raid frames in class colour, nameplates, extra action bars, camera...) go to every other character at its next login."], function()
         ns.Guard.Share()
     end)
     f.share = share
-    local _, stop = S.Button(c, X0 + 350, sy - 40, 160, L["Stop giving"], nil, function() ns.Guard.StopShare() end)
+    local _, stop = S.Button(c, X0 + 200, sy - 40, 160, L["Stop copying"], nil, function() ns.Guard.StopShare() end)
     f.stop = stop
 
     f.donate = ns.DonateFooter(f)
