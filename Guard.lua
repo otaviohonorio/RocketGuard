@@ -290,23 +290,70 @@ end
 --------------------------------------------------------------------------------
 ---Gives this character's options (the ones the game keeps per character) to every other character: each one gets them
 ---at its next login.
-function Guard.Share()
+-- (03/12/2026, the user) WHAT TO COPY, chosen in boxes ("Mark all" ticks every one): the options the game keeps per
+-- character, the character's macros, its own key bindings and its action bar buttons (only to characters of the same
+-- class: they are its spells). Each character gets them at its next login -- an addon only acts on the character in
+-- play -- and the window lists who already got them.
+Guard.SHARE_PARTS = { "cvars", "macros", "bindings", "bars" }
+
+---Gives this character's chosen parts to every other character. `parts` = { cvars = true, macros = true, ... }.
+function Guard.Share(parts)
+    parts = parts or { cvars = true }
     local cur = Snap.Capture()
-    local list = {}
-    for name, e in pairs(cur.cvars and cur.cvars.list or {}) do
-        if e.c then list[name] = e end
+    local share = { from = cur.char, time = time(), parts = {} }
+    if parts.cvars then
+        local list = {}
+        for name, e in pairs(cur.cvars and cur.cvars.list or {}) do
+            if e.c then list[name] = e end
+        end
+        share.cvars = { list = list }
+        share.parts.cvars = true
     end
-    ns.db.share = { from = cur.char, time = time(), cvars = { list = list } }
-    Char().shareApplied = ns.db.share.time
-    local n = 0
-    for _ in pairs(list) do n = n + 1 end
-    ns.Print(L["The options of %s go to every other character at its next login (%d options)."]:format(cur.char or "?", n))
+    if parts.macros and cur.macros then
+        share.macros = { account = {}, char = cur.macros.char }
+        share.parts.macros = true
+    end
+    -- the character's own set only: the account's bindings are already the same on every character
+    if parts.bindings and cur.bindings and cur.bindings.set == 2 then
+        share.bindings = cur.bindings
+        share.parts.bindings = true
+    end
+    if parts.bars and cur.bars then
+        share.bars = cur.bars
+        share.parts.bars = true
+    end
+    ns.db.share = share
+    local c = Char()
+    c.shareApplied, c.shareAt = share.time, share.time
+    ns.Print(L["%s's setup goes to every other character at its next login."]:format(cur.char or "?"))
     if ns.RefreshWindow then ns.RefreshWindow() end
+    return share
 end
 
 function Guard.StopShare()
     ns.db.share = nil
     if ns.RefreshWindow then ns.RefreshWindow() end
+end
+
+---Who already got the copy: { { char, done = time or nil, from = true } ... } of every character the addon has seen.
+function Guard.ShareStatus()
+    local share = ns.db.share
+    local out, done, total = {}, 0, 0
+    if not share then return out, 0, 0 end
+    for key, c in pairs(ns.db.chars) do
+        local e = { char = key, from = key == share.from }
+        if c.shareApplied == share.time and not e.from then e.done = c.shareAt end
+        out[#out + 1] = e
+        if not e.from then
+            total = total + 1
+            if e.done then done = done + 1 end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.from ~= b.from then return a.from end
+        return a.char < b.char
+    end)
+    return out, done, total
 end
 
 local function ApplyShare()
@@ -316,9 +363,20 @@ local function ApplyShare()
     local c = Char(key)
     if c.shareApplied == share.time then return end
     ns.WhenSafe(function()
-        Snap.APPLY.cvars(share.cvars, true)
-        c.shareApplied = share.time
-        ns.Print(L["The options of %s were given to this character."]:format(share.from or "?"))
+        local got = {}
+        if share.cvars then Snap.APPLY.cvars(share.cvars, true) got[#got + 1] = Guard.PART_NAMES.cvars end
+        if share.macros then Snap.APPLY.macros(share.macros) got[#got + 1] = Guard.PART_NAMES.macros end
+        if share.bindings then Snap.APPLY.bindings(share.bindings) got[#got + 1] = Guard.PART_NAMES.bindings end
+        if share.bars then
+            local _, _, cls = pcall(rawget(_G, "UnitClass") or function() end, "player")
+            if cls == share.bars.class then
+                Snap.APPLY.bars(share.bars)
+                got[#got + 1] = Guard.PART_NAMES.bars
+            end
+        end
+        c.shareApplied, c.shareAt = share.time, time()
+        ns.Print(L["%s's setup was copied to this character: %s."]:format(share.from or "?", table.concat(got, ", ")))
+        if ns.RefreshWindow then ns.RefreshWindow() end
     end)
 end
 

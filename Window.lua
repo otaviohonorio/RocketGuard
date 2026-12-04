@@ -361,8 +361,8 @@ local function Build()
     f.shareText:SetPoint("TOPLEFT", X0 + 12, sy - 2)
     f.shareText:SetPoint("RIGHT", c, "RIGHT", -X0, 0)
     f.shareText:SetJustifyH("LEFT")
-    local _, share = S.Button(c, X0 + 12, sy - 40, 180, L["Copy to all"], L["The options the game keeps per character (raid frames in class colour, nameplates, extra action bars, camera...) go to every other character at its next login."], function()
-        ns.Guard.Share()
+    local _, share = S.Button(c, X0 + 12, sy - 40, 180, L["Copy to all"], L["Choose what goes to your other characters: options, character macros, key bindings, action bar buttons. Each one gets it at its next login."], function()
+        ns.ShowCopy()
     end)
     f.share = share
     local _, stop = S.Button(c, X0 + 200, sy - 40, 160, L["Stop copying"], nil, function() ns.Guard.StopShare() end)
@@ -428,13 +428,138 @@ function ns.RefreshWindow()
     f.restore:SetEnabled(has)
     local share = ns.db.share
     if share then
-        local n = 0
-        for _ in pairs(share.cvars and share.cvars.list or {}) do n = n + 1 end
-        f.shareText:SetText(L["The options of %s (%d) go to every other character at its next login."]:format(share.from or "?", n))
+        local _, done, total = ns.Guard.ShareStatus()
+        f.shareText:SetText(L["%s's setup is being copied: %d of %d characters got it."]:format(share.from or "?", done, total))
     else
         f.shareText:SetText(L["Set the options on one character, then copy them to all: each one gets them at its next login."])
     end
     f.stop:SetEnabled(share ~= nil)
+    if ns.RefreshCopy then ns.RefreshCopy() end
+end
+
+-- THE COPY TO ALL (03/12/2026, the user: "caixas para selecionar o que quer copiar e dar ok e aparecer uma barra de
+-- progresso por char"): the boxes of what to copy, "Mark all", Copy; under them, how many characters got it (a bar)
+-- and each one's state. A character gets it at its next login: the list is the characters the addon has seen.
+local copy
+local copyParts = { cvars = true, macros = false, bindings = false, bars = false }
+local COPY_ROWS = 9
+
+local function RefreshCopy()
+    local f = copy
+    if not (f and f:IsShown()) then return end
+    local all = true
+    for _, p in ipairs(ns.Guard.SHARE_PARTS) do
+        f.checks[p]:SetChecked(copyParts[p] and true or false)
+        if not copyParts[p] then all = false end
+    end
+    f.all:SetChecked(all)
+    local list, done, total = ns.Guard.ShareStatus()
+    local share = ns.db.share
+    f.status:SetShown(share ~= nil)
+    f.bar:SetShown(share ~= nil)
+    f.bar:SetMinMaxValues(0, math.max(1, total))
+    f.bar:SetValue(done)
+    f.bar.text:SetText(L["%d of %d characters got it"]:format(done, total))
+    for i, r in ipairs(f.rows) do
+        local e = list[i]
+        r:SetShown(share ~= nil and e ~= nil)
+        if e then
+            r.name:SetText(e.char)
+            if e.from then
+                r.state:SetText(L["copied from here"])
+                r.state:SetTextColor(LIGHTGRAY_FONT_COLOR:GetRGB())
+            elseif e.done then
+                r.state:SetText(L["got it on %s"]:format(date("%d/%m %H:%M", e.done)))
+                r.state:SetTextColor(GREEN_FONT_COLOR:GetRGB())
+            else
+                r.state:SetText(L["waits for its next login"])
+                r.state:SetTextColor(LIGHTGRAY_FONT_COLOR:GetRGB())
+            end
+        end
+    end
+    f.more:SetShown(share ~= nil and #list > COPY_ROWS)
+    if #list > COPY_ROWS then f.more:SetText(L["and %d more"]:format(#list - COPY_ROWS)) end
+end
+ns.RefreshCopy = RefreshCopy
+
+local COPY_NAMES = {
+    cvars = function() return ns.Guard.PART_NAMES.cvars end,
+    macros = function() return L["Character macros"] end,
+    bindings = function() return L["Character key bindings"] end,
+    bars = function() return L["Action bar buttons (same class only)"] end,
+}
+
+function ns.ShowCopy()
+    if not copy then
+        local f = CreateFrame("Frame", "RocketGuardCopy", UIParent)
+        f:SetSize(460, 560)
+        f:SetPoint("CENTER", 0, 20)
+        f:SetFrameStrata("DIALOG")
+        f:SetToplevel(true)
+        f:EnableMouse(true)
+        f:SetMovable(true)
+        f:RegisterForDrag("LeftButton")
+        f:SetScript("OnDragStart", f.StartMoving)
+        f:SetScript("OnDragStop", f.StopMovingOrSizing)
+        f.head = S.Window(f, { seal = false, title = L["Copy to all characters"] })
+        tinsert(UISpecialFrames, "RocketGuardCopy")
+        local y = S.Section(f, X0, -40, 416, L["What to copy"])
+        local _, all = S.Check(f, X0, y, X0 + 360, L["Mark all"], nil,
+            function() return false end,
+            function(v)
+                for _, p in ipairs(ns.Guard.SHARE_PARTS) do copyParts[p] = v end
+                RefreshCopy()
+            end)
+        f.all = all
+        y = y - 32
+        f.checks = {}
+        for _, p in ipairs(ns.Guard.SHARE_PARTS) do
+            local chk
+            y, chk = S.Check(f, X0, y, X0 + 360, COPY_NAMES[p](), nil,
+                function() return copyParts[p] end,
+                function(v) copyParts[p] = v RefreshCopy() end)
+            f.checks[p] = chk
+        end
+        local _, go = S.Button(f, X0 + 12, y - 2, 160, L["Copy"], nil, function()
+            local any = false
+            for _, p in ipairs(ns.Guard.SHARE_PARTS) do if copyParts[p] then any = true end end
+            if not any then return ns.Print(L["Mark at least one thing to copy."]) end
+            ns.Guard.Share(copyParts)
+            RefreshCopy()
+        end)
+        f.go = go
+        y = y - 40
+        f.status = select(2, S.Section(f, X0, y, 416, L["Characters"]))
+        y = y - 48
+        local bar = CreateFrame("StatusBar", nil, f)
+        bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+        bar:SetStatusBarColor(GREEN_FONT_COLOR:GetRGB())
+        bar:SetSize(400, 16)
+        bar:SetPoint("TOPLEFT", X0 + 12, y)
+        bar.bg = bar:CreateTexture(nil, "BACKGROUND")
+        bar.bg:SetAllPoints()
+        bar.bg:SetColorTexture(0, 0, 0, 0.5)
+        bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        bar.text:SetPoint("CENTER")
+        f.bar = bar
+        y = y - 26
+        f.rows = {}
+        for i = 1, COPY_ROWS do
+            local r = CreateFrame("Frame", nil, f)
+            r:SetSize(400, 18)
+            r:SetPoint("TOPLEFT", X0 + 12, y - (i - 1) * 19)
+            r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            r.name:SetPoint("LEFT")
+            r.state = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r.state:SetPoint("RIGHT")
+            f.rows[i] = r
+        end
+        f.more = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        f.more:SetPoint("TOPLEFT", X0 + 12, y - COPY_ROWS * 19)
+        copy = f
+    end
+    copy:Show()
+    RefreshCopy()
 end
 
 function ns.ShowWindow()
