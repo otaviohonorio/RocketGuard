@@ -53,7 +53,7 @@ L["Rocket Guard %s — report a problem on %s.|n|nPress Ctrl+C to copy the link,
 L["Save version"] = "버전 저장"
 L["Saved by you"] = "직접 저장함"
 L["See all (%d)"] = "모두 보기 (%d)"
-L["Set the options on one character, then give them to all: each one gets them at its next login."] = "한 캐릭터에서 설정을 맞춘 뒤 모두에게 적용하세요. 각 캐릭터는 다음 접속 때 받습니다."
+L["Set the options on one character, then copy them to all: each one gets them at its next login."] = "한 캐릭터에서 설정을 맞춘 뒤 모두에게 적용하세요. 각 캐릭터는 다음 접속 때 받습니다."
 L["Setup lost: choose what to put back"] = "설정 사라짐: 복원할 항목을 고르세요"
 L["Stop copying"] = "복사 중지"
 L["The game changed your setup since you last left it (%s): %s."] = "마지막으로 게임을 나간 뒤(%s) 게임이 설정을 바꿨습니다: %s."

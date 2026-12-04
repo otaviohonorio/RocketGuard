@@ -432,7 +432,7 @@ function ns.RefreshWindow()
         for _ in pairs(share.cvars and share.cvars.list or {}) do n = n + 1 end
         f.shareText:SetText(L["The options of %s (%d) go to every other character at its next login."]:format(share.from or "?", n))
     else
-        f.shareText:SetText(L["Set the options on one character, then give them to all: each one gets them at its next login."])
+        f.shareText:SetText(L["Set the options on one character, then copy them to all: each one gets them at its next login."])
     end
     f.stop:SetEnabled(share ~= nil)
 end
