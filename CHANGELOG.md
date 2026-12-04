@@ -1,8 +1,8 @@
-# Rocket Guard 0.2.1
+# Rocket Guard 0.3.0
 
-- **Fixed: the login warning that never went away.** The Edit Mode hands frame positions with long decimals
-  (7.5001826) and writes them to its file with one (7.5); after a reload the same frame looked "changed" and the
-  warning came back at every login, even right after Restore all. Positions are now compared as the game keeps them.
-- **Restore all no longer rewrites Edit Mode layouts that are already right.** If you were caught in the loop, you may
-  have the same layout more than once in the Edit Mode list; the copies are the same, and you can delete the extra ones
-  there.
+- **Pin versions**: keep up to three versions at the top of the list, out of the scroll. Your named versions start
+  pinned; pin or unpin any version with the new **Pin** button or the pin on its row. A pinned version is never
+  replaced by the automatic copies.
+- **The list scrolls like the game's own lists**, with its scroll bar: with many characters you can see there is more
+  below.
+- The window is a little wider, so the row of buttons fits in every language.
