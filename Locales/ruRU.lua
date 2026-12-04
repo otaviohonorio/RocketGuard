@@ -19,6 +19,7 @@ L["%s: the copy is of another class"] = "%s: копия другого клас�
 L["%s: the game refused"] = "%s: игра отказала"
 L["%s: the layout is gone"] = "%s: макет пропал"
 L["/rg: open the window.  /rg save <name>: keep a version.  /rg check: look for a lost setup now.  /rg undo: undo the last restore."] = "/rg: открыть окно.  /rg save <name>: сохранить версию.  /rg check: проверить, не потеряны ли настройки.  /rg undo: отменить последнее восстановление."
+L["A pinned version stays at the top of the list and is never replaced by the automatic copies."] = "Закрепленная версия остается вверху списка и никогда не заменяется автоматическими копиями."
 L["Action bar buttons (same class only)"] = "Кнопки панелей (тот же класс)"
 L["Automatic"] = "Автоматическая"
 L["Automatic copies"] = "Автокопии"

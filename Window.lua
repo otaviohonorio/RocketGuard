@@ -6,10 +6,12 @@ local ADDON, ns = ...
 local L = ns.L
 local S = ns.Style
 
-local W = 720
+-- (03/12/2026, the user: "deixar a janela um pouco só mais larga para colocar mais um botão de fixar") 40 wider, all of
+-- it to the list and its row of buttons
+local W = 760
 local X0 = 22
-local LIST_W = 400
-local COL = 450                -- the right column
+local LIST_W = 440
+local COL = 490                -- the right column
 local ROW_H = 34
 local ROWS = 8
 local ALERT_H = 104
@@ -17,7 +19,6 @@ local BASE_H = 600
 
 local window
 local selected                 -- the version chosen in the list (id)
-local offset = 0               -- the list's scroll
 local parts = { editmode = true, bindings = true, macros = true, bars = true, cvars = true }
 
 function ns.Window() return window end
@@ -149,42 +150,120 @@ local function AskName(title, default, onAccept)
     S.Ask("ROCKETGUARD_NAME", { text = title, input = { default = default, maxLetters = 40, onAccept = onAccept } })
 end
 
-local function BuildRows(f)
-    f.rows = {}
-    for i = 1, ROWS do
-        local r = S.Card(f.content)
-        r:SetSize(LIST_W, ROW_H - 4)
-        r:SetPoint("TOPLEFT", f.content, "TOPLEFT", X0, -48 - (i - 1) * ROW_H)
-        r.name = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        r.name:SetPoint("TOPLEFT", 10, -4)
-        r.name:SetPoint("RIGHT", r, "RIGHT", -110, 0)
-        r.name:SetJustifyH("LEFT")
-        r.name:SetWordWrap(false)
-        r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        r.sub:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -1)
-        r.sub:SetPoint("RIGHT", r, "RIGHT", -110, 0)
-        r.sub:SetJustifyH("LEFT")
-        r.sub:SetWordWrap(false)
-        r.sub:SetTextColor(LIGHTGRAY_FONT_COLOR:GetRGB())
-        -- the mark on the left: green for a version the player saved, red for the state the game changed (the game's
-        -- own text colours, GREEN_FONT_COLOR / RED_FONT_COLOR)
-        r.mark = r:CreateTexture(nil, "OVERLAY")
-        r.mark:SetPoint("TOPLEFT", 2, -3)
-        r.mark:SetPoint("BOTTOMLEFT", 2, 3)
-        r.mark:SetWidth(4)
-        r.when = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        r.when:SetPoint("RIGHT", -10, 0)
-        r:SetScript("OnClick", function(self)
-            selected = self.id
-            ns.RefreshWindow()
-        end)
-        f.rows[i] = r
-    end
-    f.content:EnableMouseWheel(true)
-    f.content:SetScript("OnMouseWheel", function(_, delta)
-        offset = math.max(0, offset - delta)
+-- THE LIST (03/12/2026, the user: "os 3 gravados fica por char, pessoal costuma ter muitos chars, isso vai ficar gigante,
+-- podemos fixar alguns e a rolagem começar a partir dali e não dá para perceber que é uma lista, que rola para baixo"):
+-- the PINNED versions (up to PIN_MAX) at the top, out of the scroll; under them the rest in the game's own scroll box with
+-- its scroll bar (WowScrollBoxList + MinimalScrollBar, as the Rocket Mount's lists), so it reads as a list that goes on.
+-- Each row has the pin of the game's Recent Allies list (Pin / Unpin).
+local PIN_MAX = 3
+local BAR_W = 14
+
+local function DecorateRow(r)
+    r.name = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    r.name:SetPoint("TOPLEFT", 10, -4)
+    r.name:SetPoint("RIGHT", r, "RIGHT", -130, 0)
+    r.name:SetJustifyH("LEFT")
+    r.name:SetWordWrap(false)
+    r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.sub:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -1)
+    r.sub:SetPoint("RIGHT", r, "RIGHT", -130, 0)
+    r.sub:SetJustifyH("LEFT")
+    r.sub:SetWordWrap(false)
+    r.sub:SetTextColor(LIGHTGRAY_FONT_COLOR:GetRGB())
+    -- the mark on the left: green for a version the player saved, red for the state the game changed (the game's own
+    -- text colours, GREEN_FONT_COLOR / RED_FONT_COLOR)
+    r.mark = r:CreateTexture(nil, "OVERLAY")
+    r.mark:SetPoint("TOPLEFT", 2, -3)
+    r.mark:SetPoint("BOTTOMLEFT", 2, 3)
+    r.mark:SetWidth(4)
+    r.pin = CreateFrame("Button", nil, r)
+    r.pin:SetSize(18, 18)
+    r.pin:SetPoint("RIGHT", -8, 0)
+    r.pin.tex = r.pin:CreateTexture(nil, "ARTWORK")
+    r.pin.tex:SetAllPoints()
+    r.pin:SetScript("OnClick", function()
+        local v = r.id and ns.Guard.Find(r.id)
+        if v then ns.Guard.Pin(v.id, not ns.Guard.IsPinned(v)) end
+    end)
+    r.pin:SetScript("OnEnter", function(self)
+        local v = r.id and ns.Guard.Find(r.id)
+        if not v then return end
+        local on = ns.Guard.IsPinned(v)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip_SetTitle(GameTooltip, on and ns.G("RECENT_ALLIES_MENU_BUTTON_LABEL_UNPIN", "Unpin")
+            or ns.G("RECENT_ALLIES_MENU_BUTTON_LABEL_PIN", "Pin"))
+        GameTooltip_AddHighlightLine(GameTooltip, L["A pinned version stays at the top of the list and is never replaced by the automatic copies."])
+        GameTooltip:Show()
+    end)
+    r.pin:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    r.when = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.when:SetPoint("RIGHT", r.pin, "LEFT", -6, 0)
+    r:SetScript("OnClick", function(self)
+        selected = self.id
         ns.RefreshWindow()
     end)
+end
+
+local function FillRow(r, v)
+    r.id = v.id
+    r.name:SetText(ns.Guard.VersionName(v))
+    local color = (v.kind == "named" and GREEN_FONT_COLOR) or (v.kind == "before" and RED_FONT_COLOR) or nil
+    r.name:SetTextColor((color or NORMAL_FONT_COLOR):GetRGB())
+    r.mark:SetShown(color ~= nil)
+    if color then r.mark:SetColorTexture(color.r, color.g, color.b, 0.9) end
+    r.kindColor = color
+    r.sub:SetText((v.char or "?") .. " · " .. KindText(v))
+    r.when:SetText(date("%d/%m %H:%M", v.time or 0))
+    local pinned = ns.Guard.IsPinned(v)
+    r.pinned = pinned
+    r.pin.tex:SetAtlas(pinned and "friendslist-recentallies-pin-yellow" or "friendslist-recentallies-pin")
+    r.pin.tex:SetAlpha(pinned and 1 or 0.35)
+    r:SetSelected(v.id == selected)
+end
+
+local function BuildRows(f)
+    local c = f.content
+    f.pinRows = {}
+    for i = 1, PIN_MAX do
+        local r = S.Card(c)
+        r:SetSize(LIST_W, ROW_H - 4)
+        r:SetPoint("TOPLEFT", c, "TOPLEFT", X0, -48 - (i - 1) * ROW_H)
+        DecorateRow(r)
+        r:Hide()
+        f.pinRows[i] = r
+    end
+    local list = CreateFrame("Frame", nil, c, "WowScrollBoxList")
+    local bar = CreateFrame("EventFrame", nil, c, "MinimalScrollBar")
+    local view = CreateScrollBoxListLinearView()
+    view:SetPadding(0, 0, 0, 0, 4)
+    view:SetElementExtent(ROW_H - 4)
+    view:SetElementFactory(function(factory)
+        factory("Button", function(holder, v)
+            if not rawget(holder, "card") then
+                holder.card = S.Card(holder)
+                holder.card:SetAllPoints()
+                DecorateRow(holder.card)
+            end
+            FillRow(holder.card, v)
+        end)
+    end)
+    ScrollUtil.InitScrollBoxListWithScrollBar(list, bar, view)
+    f.list, f.bar = list, bar
+end
+
+---Every row on screen (the pinned ones and the scroll box's): for the tests and the selection.
+function ns.WindowRows()
+    local f = window
+    local out = {}
+    if not f then return out end
+    for _, r in ipairs(f.pinRows) do if r:IsShown() then out[#out + 1] = r end end
+    local frames = rawget(f.list, "__linhas")
+    if frames then
+        for _, h in ipairs(frames) do if rawget(h, "card") then out[#out + 1] = h.card end end
+    elseif f.list.ForEachFrame then
+        f.list:ForEachFrame(function(h) if rawget(h, "card") then out[#out + 1] = h.card end end)
+    end
+    return out
 end
 
 local function Build()
@@ -269,7 +348,7 @@ local function Build()
     f.empty:SetJustifyH("LEFT")
     f.empty:SetText(L["No copy yet: the first one is taken by itself a few seconds after you enter the world."])
     local by = -48 - ROWS * ROW_H - 6
-    local _, save = S.Button(c, X0, by, 130, L["Save version"], L["Keeps the setup as it is now, with a name of yours (for example: Otto v2). With the name of a saved version, it updates that one."], function()
+    local _, save = S.Button(c, X0, by, 120, L["Save version"], L["Keeps the setup as it is now, with a name of yours (for example: Otto v2). With the name of a saved version, it updates that one."], function()
         -- the chosen named version's name comes filled in: saving with it UPDATES that version (asked first)
         local cur = Sel()
         local default = cur and cur.kind == "named" and cur.name or ""
@@ -293,13 +372,13 @@ local function Build()
         end)
     end)
     f.save = save
-    local _, rename = S.Button(c, X0 + 138, by, 120, L["Rename"], nil, function()
+    local _, rename = S.Button(c, X0 + 128, by, 100, L["Rename"], nil, function()
         local v = Sel()
         if not v then return end
         AskName(L["New name:"], v.name or "", function(name) ns.Guard.Rename(v.id, name) end)
     end)
     f.rename = rename
-    local _, del = S.Button(c, X0 + 266, by, 120, ns.G("DELETE", "Delete"), nil, function()
+    local _, del = S.Button(c, X0 + 236, by, 100, ns.G("DELETE", "Delete"), nil, function()
         local v = Sel()
         if not v then return end
         S.Ask("ROCKETGUARD_DELETE", {
@@ -311,11 +390,21 @@ local function Build()
         })
     end)
     f.delete = del
+    -- Pin / Unpin the chosen version (the game's words, its Recent Allies list)
+    local _, pin = S.Button(c, X0 + 344, by, 100, ns.G("RECENT_ALLIES_MENU_BUTTON_LABEL_PIN", "Pin"),
+        L["A pinned version stays at the top of the list and is never replaced by the automatic copies."], function()
+        local v = Sel()
+        if v then ns.Guard.Pin(v.id, not ns.Guard.IsPinned(v)) end
+    end)
+    f.pin = pin
     -- each button right after the one before: a longer word in a language pushes, never covers (03/12, measured)
     rename:ClearAllPoints()
     rename:SetPoint("LEFT", save, "RIGHT", 8, 0)
     del:ClearAllPoints()
     del:SetPoint("LEFT", rename, "RIGHT", 8, 0)
+    pin:ClearAllPoints()
+    pin:SetPoint("LEFT", del, "RIGHT", 8, 0)
+    f.rowButtons = { save, rename, del, pin }
 
     -- what to restore
     local y = S.Section(c, COL, 0, W - COL - X0, L["Restore"])
@@ -403,27 +492,42 @@ function ns.RefreshWindow()
             date("%d/%m %H:%M", lost.prev.time or 0), LostText(lost)))
     end
     local list = ns.Guard.List()
-    offset = math.min(offset, math.max(0, #list - ROWS))
     f.empty:SetShown(#list == 0)
-    for i, r in ipairs(f.rows) do
-        local v = list[i + offset]
-        r:SetShown(v ~= nil)
-        if v then
-            r.id = v.id
-            r.name:SetText(ns.Guard.VersionName(v))
-            local color = (v.kind == "named" and GREEN_FONT_COLOR) or (v.kind == "before" and RED_FONT_COLOR) or nil
-            r.name:SetTextColor((color or NORMAL_FONT_COLOR):GetRGB())
-            r.mark:SetShown(color ~= nil)
-            if color then r.mark:SetColorTexture(color.r, color.g, color.b, 0.9) end
-            r.kindColor = color
-            r.sub:SetText((v.char or "?") .. " · " .. KindText(v))
-            r.when:SetText(date("%d/%m %H:%M", v.time or 0))
-            r:SetSelected(v.id == selected)
-        end
+    -- the pinned ones on top (the newest first, at most PIN_MAX), the rest in the scroll box under them
+    local pinned, rest = {}, {}
+    for _, v in ipairs(list) do
+        if ns.Guard.IsPinned(v) and #pinned < PIN_MAX then pinned[#pinned + 1] = v else rest[#rest + 1] = v end
     end
+    for i, r in ipairs(f.pinRows) do
+        local v = pinned[i]
+        r:SetShown(v ~= nil)
+        if v then FillRow(r, v) end
+    end
+    local top = -48 - #pinned * ROW_H - (#pinned > 0 and 4 or 0)
+    f.list:ClearAllPoints()
+    f.list:SetPoint("TOPLEFT", f.content, "TOPLEFT", X0, top)
+    -- the list's area ends where it always did (ROWS rows under the section): the scroll box fills what the pins leave
+    f.list:SetWidth(LIST_W - BAR_W - 4)
+    f.list:SetHeight(ROWS * ROW_H + 48 + top)
+    f.bar:ClearAllPoints()
+    f.bar:SetPoint("TOPLEFT", f.list, "TOPRIGHT", 4, 0)
+    f.bar:SetPoint("BOTTOMLEFT", f.list, "BOTTOMRIGHT", 4, 0)
+    f.list:SetShown(#rest > 0)
+    f.bar:SetShown(#rest > 0)
+    f.list:SetDataProvider(CreateDataProvider(rest), ScrollBoxConstants.RetainScrollPosition)
     for part, chk in pairs(f.checks) do chk:SetChecked(parts[part] and true or false) end
     local has = Sel() ~= nil
+    f.pin:SetEnabled(has)
+    f.pin:SetText(has and ns.Guard.IsPinned(Sel()) and ns.G("RECENT_ALLIES_MENU_BUTTON_LABEL_UNPIN", "Unpin")
+        or ns.G("RECENT_ALLIES_MENU_BUTTON_LABEL_PIN", "Pin"))
     f.rename:SetEnabled(has)
+    -- each button of the row as wide as its text in the player's language (deDE "Pin hinzufügen", itIT "Rimuovi dalla
+    -- cima"): measured in tools/rg_idiomas.py, the row fits the list in every language
+    for _, b in ipairs(f.rowButtons) do
+        local fs = b.GetFontString and b:GetFontString()
+        local w = fs and fs.GetStringWidth and fs:GetStringWidth()
+        if type(w) == "number" and w > 0 then b:SetWidth(math.max(84, w + 30)) end
+    end
     f.delete:SetEnabled(has)
     f.restore:SetEnabled(has)
     local share = ns.db.share

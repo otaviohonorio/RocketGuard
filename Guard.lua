@@ -53,11 +53,32 @@ function Guard.LastGood(key)
     return c.good and Guard.Find(c.good) or nil
 end
 
+-- PINNED VERSIONS (03/12/2026, the user: "os 3 gravados fica por char, pessoal costuma ter muitos chars, isso vai ficar
+-- gigante, podemos fixar alguns e a rolagem começar a partir dali"): a pinned version stays at the top of the list, out
+-- of the scroll, and the rotation of automatic copies never takes it. The player's named versions start pinned; any
+-- version can be pinned or unpinned (the game's words: "Pin" / "Unpin", its Recent Allies list).
+function Guard.IsPinned(v)
+    if v.pinned ~= nil then return v.pinned and true or false end
+    return v.kind == "named"
+end
+
+function Guard.Pin(id, on)
+    local v = Guard.Find(id)
+    if not v then return end
+    v.pinned = on and true or false
+    if ns.RefreshWindow then ns.RefreshWindow() end
+end
+
 local function Prune(kind, char, keep)
-    local list = Guard.List(kind, char)
-    for i = keep + 1, #list do
-        local _, at = Guard.Find(list[i].id)
-        if at then table.remove(Versions(), at) end
+    local list, n = Guard.List(kind, char), 0
+    for _, v in ipairs(list) do
+        if not Guard.IsPinned(v) then
+            n = n + 1
+            if n > keep then
+                local _, at = Guard.Find(v.id)
+                if at then table.remove(Versions(), at) end
+            end
+        end
     end
 end
 

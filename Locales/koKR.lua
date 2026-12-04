@@ -19,6 +19,7 @@ L["%s: the copy is of another class"] = "%s: 다른 직업의 복사본입니다
 L["%s: the game refused"] = "%s: 게임이 거부했습니다"
 L["%s: the layout is gone"] = "%s: 구성이 사라졌습니다"
 L["/rg: open the window.  /rg save <name>: keep a version.  /rg check: look for a lost setup now.  /rg undo: undo the last restore."] = "/rg: 창 열기.  /rg save <name>: 버전 저장.  /rg check: 지금 사라진 설정 찾기.  /rg undo: 마지막 복원 취소."
+L["A pinned version stays at the top of the list and is never replaced by the automatic copies."] = "고정된 버전은 목록 맨 위에 남고 자동 복사본으로 대체되지 않습니다."
 L["Action bar buttons (same class only)"] = "행동 단축바 버튼 (같은 직업만)"
 L["Automatic"] = "자동"
 L["Automatic copies"] = "자동 복사본"
