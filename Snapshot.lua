@@ -81,17 +81,32 @@ local function ReadBindings()
     return { set = okS and set or nil, map = map, n = n }
 end
 
+-- THE ICON A MACRO KEEPS (03/12/2026, the 0.1.0 asked "Write now?" after the player only bought a token): GetMacroInfo
+-- gives the icon SHOWN, and a macro with the automatic icon (the question mark) shows the spell or item it would use at
+-- that moment -- the player's KICK went 237527 -> 134400 -> 237527 between copies. The icon the macro keeps is the one the
+-- game's own icon picker reads (C_Macro.GetSelectedMacroIcon). A copy read this way says so (`kept`): only those restore
+-- the icon (an older copy would pin the automatic icon to whatever was shown).
+local function MacroIcon(i, shown)
+    local CM = rawget(_G, "C_Macro")
+    if CM and CM.GetSelectedMacroIcon then
+        local ok, kept = pcall(CM.GetSelectedMacroIcon, i)
+        if ok and kept ~= nil then return kept end
+    end
+    return shown
+end
+Snap.MacroIcon = MacroIcon
+
 local function ReadMacros()
     if not (G("GetNumMacros") and G("GetMacroInfo")) then return nil end
     local nA, nC = GetNumMacros()
-    local out = { account = {}, char = {} }
+    local out = { account = {}, char = {}, kept = true }
     for i = 1, nA or 0 do
         local name, icon, body = GetMacroInfo(i)
-        if name then out.account[#out.account + 1] = { name = name, icon = icon, body = body or "" } end
+        if name then out.account[#out.account + 1] = { name = name, icon = MacroIcon(i, icon), body = body or "" } end
     end
     for i = Snap.MAX_ACCOUNT_MACROS + 1, Snap.MAX_ACCOUNT_MACROS + (nC or 0) do
         local name, icon, body = GetMacroInfo(i)
-        if name then out.char[#out.char + 1] = { name = name, icon = icon, body = body or "" } end
+        if name then out.char[#out.char + 1] = { name = name, icon = MacroIcon(i, icon), body = body or "" } end
     end
     return out
 end
@@ -195,7 +210,8 @@ function Snap.Signature(s)
     local m = s.macros
     if m then
         for _, scope in ipairs({ "account", "char" }) do
-            for _, e in ipairs(m[scope]) do t[#t + 1] = e.name .. "#" .. tostring(e.icon) .. "#" .. e.body end
+            -- by name and text: the icon is not part of "changed" (an older copy keeps the icon SHOWN, see MacroIcon)
+            for _, e in ipairs(m[scope]) do t[#t + 1] = e.name .. "#" .. e.body end
         end
     end
     local bars = s.bars
@@ -484,9 +500,11 @@ function APPLY.macros(m)
         for _, e in ipairs(m[scope] or {}) do
             local i = index[e.name]
             if i then
-                local _, icon, body = GetMacroInfo(i)
-                if body ~= e.body or icon ~= e.icon then
-                    if not pcall(EditMacro, i, e.name, e.icon, e.body) then failed = failed + 1 end
+                local _, shown, body = GetMacroInfo(i)
+                local iconDiffers = m.kept and e.icon ~= MacroIcon(i, shown)
+                if body ~= e.body or iconDiffers then
+                    -- an older copy (icon shown, not kept): the macro keeps its own icon (nil leaves it as it is)
+                    if not pcall(EditMacro, i, e.name, m.kept and e.icon or nil, e.body) then failed = failed + 1 end
                 end
             else
                 local limit = perChar and Snap.MAX_CHARACTER_MACROS or Snap.MAX_ACCOUNT_MACROS
