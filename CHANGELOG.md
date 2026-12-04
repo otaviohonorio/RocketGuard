@@ -1,12 +1,8 @@
-# Rocket Guard 0.1.0
+# Rocket Guard 0.2.0
 
-First version.
-
-- **Versions of your setup**: Edit Mode layouts, key bindings, macros, action bar buttons and game options, saved with
-  a name of yours; saving again with the same name updates it.
-- **Automatic copies** when you log in and when you leave the game (3 per character by default, your choice).
-- **A change you did not make is caught at login**: the window lists what changed (layouts and frames by the game's own
-  names, key bindings, macros) and puts it back with one click, all or the parts you choose. Every restore can be undone.
-- **Write now**: after you change your setup, one click reloads the interface so nothing is lost even with Alt+F4.
-- **One character's options for all**: copy your main's options to every character at its next login.
-- Quiet in Talebound. Nothing about talents or builds. Available in the 11 languages of the game.
+- **Copy to all, your choice**: pick what goes to your other characters — options, character macros, character key
+  bindings, action bar buttons (only to characters of the same class) — or **Mark all**. A bar shows how many
+  characters already got it, and the list says when each one did or that it waits for its next login.
+- **Fixed**: "Write now" no longer pops up when you changed nothing. A macro with the automatic icon (the question mark)
+  shows the spell or item it would use, and that shown icon was taken for a change. Restoring such a macro now keeps
+  its automatic icon.
