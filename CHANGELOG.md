@@ -1,8 +1,8 @@
-# Rocket Guard 0.2.0
+# Rocket Guard 0.2.1
 
-- **Copy to all, your choice**: pick what goes to your other characters — options, character macros, character key
-  bindings, action bar buttons (only to characters of the same class) — or **Mark all**. A bar shows how many
-  characters already got it, and the list says when each one did or that it waits for its next login.
-- **Fixed**: "Write now" no longer pops up when you changed nothing. A macro with the automatic icon (the question mark)
-  shows the spell or item it would use, and that shown icon was taken for a change. Restoring such a macro now keeps
-  its automatic icon.
+- **Fixed: the login warning that never went away.** The Edit Mode hands frame positions with long decimals
+  (7.5001826) and writes them to its file with one (7.5); after a reload the same frame looked "changed" and the
+  warning came back at every login, even right after Restore all. Positions are now compared as the game keeps them.
+- **Restore all no longer rewrites Edit Mode layouts that are already right.** If you were caught in the loop, you may
+  have the same layout more than once in the Edit Mode list; the copies are the same, and you can delete the extra ones
+  there.

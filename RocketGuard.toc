@@ -2,7 +2,7 @@
 ## Title: |cffff6a00Rocket|r Guard
 ## Notes: Keeps your Edit Mode layouts, key bindings, macros, action bars and options safe in versions, notices when the game resets them and puts them back; gives one character's options to all.
 ## Author: Otto Rocket (Otávio Honório)
-## Version: 0.2.0
+## Version: 0.2.1
 ## SavedVariables: RocketGuardDB
 ## Category: Rocket Addons
 ## IconTexture: Interface\AddOns\RocketGuard\Textures\Logo.png
@@ -29,3 +29,6 @@ Window.lua
 Minimap.lua
 OptionsEntry.lua
 Commands.lua
+#@debug@
+Debug.lua
+#@end-debug@

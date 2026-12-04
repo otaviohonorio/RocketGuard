@@ -184,6 +184,19 @@ function Snap.Capture()
     return s
 end
 
+-- THE PRECISION THE GAME KEEPS (03/12/2026, the user stuck in "restore all -> reload -> the same warning"): in the
+-- session the Edit Mode hands offsets like 7.5001826286316, -339.99993896484, 624.50006103516; its file
+-- (edit-mode-cache-account.txt, "UIParent 0.0 45.0") keeps ONE decimal, so after a reload the same frame reads 7.5,
+-- -340, 624.5. Compared raw, Boss Abilities, Action Bar 6 and the Group Finder "changed" at every login, forever. An
+-- offset is compared as the game keeps it.
+function Snap.Offset(v)
+    if type(v) ~= "number" then return tostring(v) end
+    local s = string.format("%.1f", v)
+    if s == "-0.0" then s = "0.0" end
+    return s
+end
+local Offset = Snap.Offset
+
 ---A short text that changes when the setup changes (an automatic copy is only kept when it is different).
 function Snap.Signature(s)
     local t = {}
@@ -195,7 +208,7 @@ function Snap.Signature(s)
             for _, sys in ipairs(l.systems or {}) do
                 local a = sys.anchorInfo or {}
                 t[#t + 1] = string.format("%s.%s.%s.%s", tostring(sys.system), tostring(sys.systemIndex),
-                    tostring(a.offsetX), tostring(a.offsetY))
+                    Offset(a.offsetX), Offset(a.offsetY))
                 for _, st in ipairs(sys.settings or {}) do t[#t + 1] = tostring(st.setting) .. "=" .. tostring(st.value) end
             end
         end
@@ -329,8 +342,8 @@ local function SystemKey(sys) return tostring(sys.system) .. "/" .. tostring(sys
 
 local function SystemText(sys)
     local a = sys.anchorInfo or {}
-    local t = { tostring(a.point), tostring(a.relativeTo), tostring(a.relativePoint), tostring(a.offsetX),
-                tostring(a.offsetY), tostring(sys.isInDefaultPosition) }
+    local t = { tostring(a.point), tostring(a.relativeTo), tostring(a.relativePoint), Offset(a.offsetX),
+                Offset(a.offsetY), tostring(sys.isInDefaultPosition) }
     for _, st in ipairs(sys.settings or {}) do t[#t + 1] = tostring(st.setting) .. "=" .. tostring(st.value) end
     return table.concat(t, ",")
 end
@@ -372,6 +385,17 @@ function Snap.FramesChanged(a, b)
     end
     table.sort(names)
     return #names, names
+end
+
+---True when two Edit Mode readings hold the same layouts, frame by frame, as the game keeps them (Snap.Offset).
+function Snap.SameLayouts(a, b)
+    local la, lb = a.layouts or {}, b.layouts or {}
+    if #la ~= #lb then return false end
+    for i = 1, #la do
+        if la[i].layoutName ~= lb[i].layoutName or la[i].layoutType ~= lb[i].layoutType then return false end
+        if Snap.FramesChanged(la[i], lb[i]) > 0 then return false end
+    end
+    return true
 end
 
 function Snap.Changed(ref, cur)
@@ -601,6 +625,15 @@ function Snap.Apply(s, parts)
                 -- another class's buttons would be spells this character does not have
                 local _, _, cls = pcall(G("UnitClass") or function() end, "player")
                 if cls ~= s.bars.class then result.bars = { ok = false, problem = "class" } end
+            end
+            -- (03/12/2026) the Edit Mode already as the copy (in the precision the game keeps): nothing is written. Each
+            -- "Restore all" of the user's loop came back with the layouts doubled (Otto x1 -> x2 -> x4) although nothing
+            -- differed but the rounding; until that doubling is measured, the layouts are never rewritten for nothing.
+            if part == "editmode" and not result[part] then
+                local now = READ.editmode()
+                if now and now.active == s.editmode.active and Snap.SameLayouts(now, s.editmode) then
+                    result[part] = { ok = true, same = true }
+                end
             end
             if not result[part] then
                 local ok, a, b, c = pcall(APPLY[part], s[part])

@@ -9,6 +9,7 @@ ignore:
   - README.public.md
   - .pubignore
   - tests
+  - Debug.lua
 
 manual-changelog:
   filename: CHANGELOG.md
