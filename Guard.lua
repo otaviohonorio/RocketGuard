@@ -228,15 +228,20 @@ local function AskReload()
         ns.G("RELOADUI", "Reload UI"))
 end
 
----Puts the chosen parts of a version back (out of combat), keeping first how it was (the undo).
-function Guard.Restore(v, parts, quiet)
+---Puts the chosen parts of a version back (out of combat), keeping first how it was (the undo). `skip`: the macros the
+---player left out (a set of Snap.MacroList keys).
+function Guard.Restore(v, parts, quiet, skip)
     if not v then return end
+    local from = v
+    if parts.macros and v.macros and skip and next(skip) then
+        from = setmetatable({ macros = Snap.PickMacros(v.macros, skip) }, { __index = v })
+    end
     ns.WhenSafe(function()
         -- the copy of how it was: when the restore answers a change the game made, that state IS what the game broke
         -- (the user, 03/12/2026: the list must say so, in red)
         local before = Guard.Save(Snap.Capture(), "before", L["Before restoring"])
         before.gameChanged = Guard.lost ~= nil or nil
-        local result, reload = Snap.Apply(v, parts)
+        local result, reload = Snap.Apply(from, parts)
         Guard.lost = nil
         local done, problems = {}, {}
         for _, part in ipairs(Snap.PARTS) do
@@ -263,11 +268,11 @@ end
 
 ---Restores, but asks first when the version is a "before" copy: that is the state before a fix, and putting it back
 ---brings the problem back (the user, 03/12/2026: "o usuário entenda que esse antes de restaurar pode ser um problema").
-function Guard.ConfirmRestore(v, parts)
-    if v.kind ~= "before" or not (ns.Style and ns.Style.Ask) then return Guard.Restore(v, parts) end
+function Guard.ConfirmRestore(v, parts, skip)
+    if v.kind ~= "before" or not (ns.Style and ns.Style.Ask) then return Guard.Restore(v, parts, nil, skip) end
     ns.Style.Ask("ROCKETGUARD_RESTORE_BEFORE", {
         text = L["%s keeps the state from before the fix. If you restore it, the problem comes back. Restore it anyway?"]:format(Guard.VersionName(v)),
-        buttons = { { text = L["Restore anyway"], onClick = function() Guard.Restore(v, parts) end },
+        buttons = { { text = L["Restore anyway"], onClick = function() Guard.Restore(v, parts, nil, skip) end },
                     { text = ns.G("CANCEL", "Cancel") } },
     })
 end
@@ -317,8 +322,24 @@ end
 -- play -- and the window lists who already got them.
 Guard.SHARE_PARTS = { "cvars", "macros", "bindings", "bars" }
 
----Gives this character's chosen parts to every other character. `parts` = { cvars = true, macros = true, ... }.
-function Guard.Share(parts)
+---The characters where the chosen macros do not fit, by the last copy of each one: { { char, over } ... }. The player
+---sees it before copying; a character without a copy yet is not judged.
+function Guard.NoRoom(m, skip)
+    local out, me = {}, Snap.CharKey()
+    for key in pairs(ns.db.chars) do
+        local last = key ~= me and Guard.LastGood(key)
+        if last and last.macros then
+            local _, room = Snap.MacroPlan(m, skip, last.macros)
+            if room.char.over > 0 then out[#out + 1] = { char = key, over = room.char.over } end
+        end
+    end
+    table.sort(out, function(a, b) return a.char < b.char end)
+    return out
+end
+
+---Gives this character's chosen parts to every other character. `parts` = { cvars = true, macros = true, ... }; `skip`:
+---the macros the player left out.
+function Guard.Share(parts, skip)
     parts = parts or { cvars = true }
     local cur = Snap.Capture()
     local share = { from = cur.char, time = time(), parts = {} }
@@ -331,7 +352,7 @@ function Guard.Share(parts)
         share.parts.cvars = true
     end
     if parts.macros and cur.macros then
-        share.macros = { account = {}, char = cur.macros.char }
+        share.macros = { account = {}, char = Snap.PickMacros(cur.macros, skip).char }
         share.parts.macros = true
     end
     -- the character's own set only: the account's bindings are already the same on every character
@@ -384,19 +405,24 @@ local function ApplyShare()
     local c = Char(key)
     if c.shareApplied == share.time then return end
     ns.WhenSafe(function()
-        local got = {}
+        local got, problems = {}, {}
+        -- what did not fit (the game's limit of macros) or could not be put back is said, not dropped in silence
+        local function Left(part, _, n)
+            if type(n) == "number" then problems[#problems + 1] = L["%s: %d could not be put back"]:format(Guard.PART_NAMES[part], n) end
+        end
         if share.cvars then Snap.APPLY.cvars(share.cvars, true) got[#got + 1] = Guard.PART_NAMES.cvars end
-        if share.macros then Snap.APPLY.macros(share.macros) got[#got + 1] = Guard.PART_NAMES.macros end
+        if share.macros then Left("macros", Snap.APPLY.macros(share.macros)) got[#got + 1] = Guard.PART_NAMES.macros end
         if share.bindings then Snap.APPLY.bindings(share.bindings) got[#got + 1] = Guard.PART_NAMES.bindings end
         if share.bars then
             local _, _, cls = pcall(rawget(_G, "UnitClass") or function() end, "player")
             if cls == share.bars.class then
-                Snap.APPLY.bars(share.bars)
+                Left("bars", Snap.APPLY.bars(share.bars))
                 got[#got + 1] = Guard.PART_NAMES.bars
             end
         end
         c.shareApplied, c.shareAt = share.time, time()
         ns.Print(L["%s's setup was copied to this character: %s."]:format(share.from or "?", table.concat(got, ", ")))
+        for _, p in ipairs(problems) do ns.Print(p) end
         if ns.RefreshWindow then ns.RefreshWindow() end
     end)
 end

@@ -541,6 +541,63 @@ function APPLY.macros(m)
     return true, failed > 0 and failed or nil
 end
 
+--------------------------------------------------------------------------------
+-- Which macros (13/12/2026, the user: copying from one character to another took every macro, and the game has a limit
+-- of them: let the player choose which ones, or none)
+--------------------------------------------------------------------------------
+Snap.ReadMacros = ReadMacros
+
+---Every macro of a copy, the account's first: { { key, scope, name, icon, body } ... }. The key is the scope, the name
+---and which one of that name it is (two macros may have the same name).
+function Snap.MacroList(m)
+    local out = {}
+    for _, scope in ipairs({ "account", "char" }) do
+        local seen = {}
+        for _, e in ipairs(m and m[scope] or {}) do
+            seen[e.name] = (seen[e.name] or 0) + 1
+            out[#out + 1] = { key = scope .. "\0" .. e.name .. "\0" .. seen[e.name], scope = scope, name = e.name,
+                              icon = e.icon, body = e.body, entry = e }
+        end
+    end
+    return out
+end
+
+---The copy's macros without the ones in `skip` (a set of keys). The copy itself is never changed.
+function Snap.PickMacros(m, skip)
+    if not (m and skip and next(skip)) then return m end
+    local out = { kept = m.kept, account = {}, char = {} }
+    for _, e in ipairs(Snap.MacroList(m)) do
+        if not skip[e.key] then table.insert(out[e.scope], e.entry) end
+    end
+    return out
+end
+
+---What restoring these macros does to the macros `now` (as ReadMacros gives them): the state of each key ("new", "same"
+---or "text", the text is replaced) and, per scope, how many are marked, new, free, and how many do not fit.
+function Snap.MacroPlan(m, skip, now)
+    local states, room = {}, {}
+    local limit = { account = Snap.MAX_ACCOUNT_MACROS, char = Snap.MAX_CHARACTER_MACROS }
+    local bodies = { account = {}, char = {} }
+    for scope, b in pairs(bodies) do
+        local list = now and now[scope] or {}
+        for _, e in ipairs(list) do b[e.name] = e.body end
+        room[scope] = { total = 0, marked = 0, new = 0, free = math.max(0, limit[scope] - #list) }
+    end
+    for _, e in ipairs(Snap.MacroList(m)) do
+        local there = bodies[e.scope][e.name]
+        local state = there == nil and "new" or there == e.body and "same" or "text"
+        states[e.key] = state
+        local r = room[e.scope]
+        r.total = r.total + 1
+        if not (skip and skip[e.key]) then
+            r.marked = r.marked + 1
+            if state == "new" then r.new = r.new + 1 end
+        end
+    end
+    for _, r in pairs(room) do r.over = math.max(0, r.new - r.free) end
+    return states, room
+end
+
 local function PickUp(e)
     local CS, CI = G("C_Spell"), G("C_Item")
     if e.t == "spell" then

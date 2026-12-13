@@ -13,6 +13,7 @@ local X0 = 22
 local LIST_W = 440
 local COL = 490                -- the right column
 local ROW_H = 34
+local BAR_W = 14               -- a scroll bar beside its list
 local ROWS = 8
 local ALERT_H = 104
 local BASE_H = 600
@@ -150,13 +151,254 @@ local function AskName(title, default, onAccept)
     S.Ask("ROCKETGUARD_NAME", { text = title, input = { default = default, maxLetters = 40, onAccept = onAccept } })
 end
 
+-- WHICH MACROS (13/12/2026, the user: "existe um limite de macros, seria possível, deixar o jogador escolher quais macros
+-- ou nenhuma"): one window for the two places that copy macros, the version chosen in the list and the copy to all. Each
+-- macro with its icon, what happens to it here (new, already there, its text replaced) and its box; on top, how many are
+-- marked and how many fit. What is left out is kept by version while the game is open.
+local skips = {}               -- [version id, or "share"] = { [macro key] = true }
+local seenPick = {}            -- the versions whose macros the player already looked at
+local picker
+local copyParts = { cvars = true, macros = false, bindings = false, bars = false }
+
+local function Skip(id)
+    skips[id] = skips[id] or {}
+    return skips[id]
+end
+
+local function Count(list, skip)
+    local n = 0
+    for _, e in ipairs(list) do if not skip[e.key] then n = n + 1 end end
+    return n
+end
+
+---The box of the macros was ticked: with none chosen, ticking it means all of them.
+local function WantMacros(id, macros)
+    local list = ns.Snap.MacroList(macros)
+    if Count(list, Skip(id)) == 0 then skips[id] = nil end
+end
+
+local function ScopeName(scope)
+    return scope == "account" and ns.G("GENERAL_MACROS", "General Macros") or L["Character macros"]
+end
+
+local function RefreshPicker()
+    local f = picker
+    if not (f and f:IsShown()) then return end
+    local o = f.opts
+    local marked = Count(o.list, o.skip)
+    f.all:SetChecked(marked == #o.list)
+    local states, room = ns.Snap.MacroPlan(o.macros, o.skip, o.share and {} or ns.Snap.ReadMacros())
+    local lines, over = {}, false
+    if o.share then
+        lines[1] = { L["%s: %d of %d marked"]:format(ScopeName("char"), marked, #o.list) }
+        local full, names = ns.Guard.NoRoom(o.macros, o.skip), {}
+        for _, c in ipairs(full) do names[#names + 1] = ("%s (%d)"):format(c.char:match("^[^-]+") or c.char, c.over) end
+        if #names > 0 then lines[2] = { L["No room on: %s"]:format(Some(names, 2)), true } end
+    else
+        for _, scope in ipairs({ "account", "char" }) do
+            local r = room[scope]
+            if r.total > 0 then
+                local t = L["%s · new: %d · free slots: %d"]:format(ScopeName(scope), r.new, r.free)
+                if r.over > 0 then t = t .. " · " .. L["unmark %d"]:format(r.over) end
+                over = over or r.over > 0
+                lines[#lines + 1] = { t, r.over > 0 }
+            end
+        end
+    end
+    for i, fs in ipairs(f.lines) do
+        local l = lines[i]
+        fs:SetText(l and l[1] or "")
+        fs:SetTextColor((l and l[2] and RED_FONT_COLOR or HIGHLIGHT_FONT_COLOR):GetRGB())
+    end
+    local rows, scope = {}, nil
+    for _, e in ipairs(o.list) do
+        if e.scope ~= scope then
+            scope = e.scope
+            rows[#rows + 1] = { title = ScopeName(scope) }
+        end
+        rows[#rows + 1] = { e = e, state = not o.share and states[e.key] or nil, on = not o.skip[e.key] }
+    end
+    f.list:SetDataProvider(CreateDataProvider(rows), ScrollBoxConstants.RetainScrollPosition)
+    -- going on to restore waits for a choice that fits; the plain OK only closes
+    f.ok:SetText(o.onRestore and L["Restore"] or ns.G("OKAY", "Okay"))
+    f.ok:SetEnabled(not (o.onRestore and over))
+    f.over = over
+end
+
+---The choice changed: the box of the macros follows it (none chosen = macros not copied).
+local function PickChanged()
+    local o = picker.opts
+    o.parts.macros = Count(o.list, o.skip) > 0
+    RefreshPicker()
+    ns.RefreshWindow()
+    if ns.RefreshCopy then ns.RefreshCopy() end
+end
+
+local STATE = {
+    new = function() return L["new"], GREEN_FONT_COLOR end,
+    same = function() return L["already there"], LIGHTGRAY_FONT_COLOR end,
+    text = function() return L["its text is replaced"], ORANGE_FONT_COLOR end,
+}
+
+local function FillPick(holder, row)
+    if not rawget(holder, "card") then
+        local c = S.Card(holder)
+        c:SetAllPoints()
+        c.icon = c:CreateTexture(nil, "ARTWORK")
+        c.icon:SetSize(20, 20)
+        c.icon:SetPoint("LEFT", 8, 0)
+        c.name = c:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        c.name:SetPoint("LEFT", 36, 0)
+        c.state = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        c.state:SetPoint("RIGHT", -46, 0)
+        -- the whole row is the button; the box only shows the choice
+        c.check = CreateFrame("CheckButton", nil, c, "MinimalCheckboxTemplate")
+        c.check:SetSize(30, 29)
+        c.check:SetPoint("RIGHT", -8, 0)
+        c.check:EnableMouse(false)
+        S.SkinCheck(c.check)
+        c:SetScript("OnClick", function(self)
+            local o, key = picker.opts, self.key
+            if not key then return end
+            o.skip[key] = not o.skip[key] or nil
+            PickChanged()
+        end)
+        c:SetScript("OnEnter", function(self)
+            if not self.key then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip_SetTitle(GameTooltip, self.name:GetText())
+            GameTooltip_AddNormalLine(GameTooltip, self.body or "", true)
+            GameTooltip:Show()
+        end)
+        c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        holder.title = holder:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        holder.title:SetPoint("LEFT", 8, 0)
+        holder.card = c
+    end
+    local c, e = holder.card, row.e
+    holder.title:SetText(row.title or "")
+    c:SetShown(e ~= nil)
+    c.key, c.body = e and e.key, e and e.body
+    if not e then return end
+    c.icon:SetTexture(e.icon)
+    c.name:SetText(e.name)
+    c.name:SetTextColor((row.on and HIGHLIGHT_FONT_COLOR or LIGHTGRAY_FONT_COLOR):GetRGB())
+    local text, color = "", LIGHTGRAY_FONT_COLOR
+    if row.state then text, color = STATE[row.state]() end
+    c.state:SetText(text)
+    c.state:SetTextColor(color:GetRGB())
+    c.check:SetChecked(row.on)
+end
+
+local function BuildPicker()
+    local f = CreateFrame("Frame", "RocketGuardMacros", UIParent)
+    f:SetSize(460, 540)
+    f:SetPoint("CENTER", 0, 20)
+    f:SetFrameStrata("DIALOG")
+    f:SetToplevel(true)
+    f:SetClampedToScreen(true)
+    f:EnableMouse(true)
+    f:SetMovable(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:Hide()
+    f.head = S.Window(f, { seal = false, title = L["Choose the macros"] })
+    tinsert(UISpecialFrames, "RocketGuardMacros")
+    local y, from = S.Section(f, X0, -40, 416, "")
+    from:SetWidth(400)
+    from:SetJustifyH("LEFT")
+    from:SetWordWrap(false)
+    f.from = from
+    y, f.all = S.Check(f, X0, y, X0 + 360, L["Mark all"], nil, function() return false end, function(on)
+        local o = f.opts
+        for _, e in ipairs(o.list) do o.skip[e.key] = not on or nil end
+        PickChanged()
+    end)
+    f.lines = {}
+    for i = 1, 2 do
+        local fs = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        fs:SetPoint("TOPLEFT", X0 + 12, y - 4 - (i - 1) * 16)
+        fs:SetWidth(416)
+        fs:SetJustifyH("LEFT")
+        f.lines[i] = fs          -- the second one may take two lines (the characters without room): the list starts under it
+    end
+    local list = CreateFrame("Frame", nil, f, "WowScrollBoxList")
+    list:SetPoint("TOPLEFT", X0, y - 54)
+    list:SetPoint("BOTTOMRIGHT", -(X0 + BAR_W + 4), 52)
+    local bar = CreateFrame("EventFrame", nil, f, "MinimalScrollBar")
+    bar:SetPoint("TOPLEFT", list, "TOPRIGHT", 4, 0)
+    bar:SetPoint("BOTTOMLEFT", list, "BOTTOMRIGHT", 4, 0)
+    local view = CreateScrollBoxListLinearView()
+    view:SetPadding(0, 0, 0, 0, 4)
+    view:SetElementExtent(30)
+    view:SetElementFactory(function(factory) factory("Button", FillPick) end)
+    ScrollUtil.InitScrollBoxListWithScrollBar(list, bar, view)
+    f.list = list
+    f.ok = S.NewButton(f, ns.G("OKAY", "Okay"), 150)
+    f.ok:SetPoint("BOTTOM", 0, 16)
+    f.ok:SetScript("OnClick", function()
+        local go = f.opts.onRestore
+        f:Hide()
+        if go then go() end
+    end)
+    picker = f
+    return f
+end
+
+---Opens the list of macros. `o`: from (the title), macros (the copy's), skip, parts (the boxes it belongs to), share
+---(the copy to all), onRestore (the restore that waits for the choice).
+local function ShowPicker(o)
+    local f = picker or BuildPicker()
+    o.list = ns.Snap.MacroList(o.macros)
+    f.opts = o
+    f.from:SetText(o.from)
+    f:Show()
+    f:Raise()
+    RefreshPicker()
+end
+
+---The macros of the version chosen in the list.
+local function PickFromVersion(v, onRestore)
+    seenPick[v.id] = true
+    ShowPicker({ from = ("%s (%s)"):format(ns.Guard.VersionName(v), v.char or "?"), macros = v.macros, skip = Skip(v.id),
+                 parts = parts, onRestore = onRestore })
+end
+
+---The restore must stop for the macros: the version is another character's and would write some of them here (once), or
+---they do not fit.
+local function MustPick(v)
+    if not (parts.macros and v.macros) then return false end
+    local states, room = ns.Snap.MacroPlan(v.macros, Skip(v.id), ns.Snap.ReadMacros())
+    if room.account.over > 0 or room.char.over > 0 then return true end
+    if v.char == ns.Snap.CharKey() or seenPick[v.id] then return false end
+    for _, s in pairs(states) do if s ~= "same" then return true end end
+    return false
+end
+
+---The "Choose (12/18)" button, to the left of a box of macros.
+local function PickButton(parent, chk, onClick)
+    local _, b = S.Button(parent, 0, 0, 90, L["Choose the macros"],
+        L["Choose which macros go. One with the same name gets the text of the copy. No macro is deleted."], onClick)
+    b:ClearAllPoints()
+    b:SetPoint("RIGHT", chk, "LEFT", -6, 0)
+    return b
+end
+
+local function SetPickButton(b, list, skip)
+    b:SetEnabled(#list > 0)
+    b:SetText(L["Choose (%d/%d)"]:format(Count(list, skip), #list))
+    local fs = b.GetFontString and b:GetFontString()
+    local w = fs and fs.GetStringWidth and fs:GetStringWidth()
+    if type(w) == "number" and w > 0 then b:SetWidth(math.max(90, w + 16)) end
+end
+
 -- THE LIST (03/12/2026, the user: "os 3 gravados fica por char, pessoal costuma ter muitos chars, isso vai ficar gigante,
 -- podemos fixar alguns e a rolagem começar a partir dali e não dá para perceber que é uma lista, que rola para baixo"):
 -- the PINNED versions (up to PIN_MAX) at the top, out of the scroll; under them the rest in the game's own scroll box with
 -- its scroll bar (WowScrollBoxList + MinimalScrollBar, as the Rocket Mount's lists), so it reads as a list that goes on.
 -- Each row has the pin of the game's Recent Allies list (Pin / Unpin).
 local PIN_MAX = 3
-local BAR_W = 14
 
 local function DecorateRow(r)
     r.name = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -411,14 +653,35 @@ local function Build()
     f.checks = {}
     for _, part in ipairs(ns.Snap.PARTS) do
         local chk
-        y, chk = S.Check(c, COL, y, COL + 200, ns.Guard.PART_NAMES[part], nil,
-            function() return parts[part] end, function(v) parts[part] = v end)
+        y, chk = S.Check(c, COL, y, COL + 218, ns.Guard.PART_NAMES[part], nil,
+            function() return parts[part] end, function(on)
+                parts[part] = on
+                local v = Sel()
+                if part == "macros" and on and v then
+                    WantMacros(v.id, v.macros)
+                    ns.RefreshWindow()
+                end
+            end)
         f.checks[part] = chk
     end
+    f.pick = PickButton(c, f.checks.macros, function()
+        local v = Sel()
+        if not (v and v.macros) then return end
+        parts.macros = Count(ns.Snap.MacroList(v.macros), Skip(v.id)) > 0
+        PickFromVersion(v)
+        ns.RefreshWindow()
+    end)
     local _, restore = S.Button(c, COL + 12, y - 4, 230, L["Restore the chosen version"], L["Puts the checked parts of the version chosen on the left back; how it is now is kept first, to undo."], function()
         local v = Sel()
         if not v then return ns.Print(L["Choose a version in the list first."]) end
-        ns.Guard.ConfirmRestore(v, parts)
+        local function Go()
+            local any = false
+            for _, p in ipairs(ns.Snap.PARTS) do if parts[p] then any = true end end
+            if not any then return ns.Print(L["Mark at least one thing to restore."]) end
+            ns.Guard.ConfirmRestore(v, parts, Skip(v.id))
+        end
+        if MustPick(v) then return PickFromVersion(v, Go) end
+        Go()
     end)
     f.restore = restore
     local _, undo = S.Button(c, COL + 12, y - 40, 230, L["Undo the last restore"], nil, function()
@@ -517,6 +780,7 @@ function ns.RefreshWindow()
     f.list:SetDataProvider(CreateDataProvider(rest), ScrollBoxConstants.RetainScrollPosition)
     for part, chk in pairs(f.checks) do chk:SetChecked(parts[part] and true or false) end
     local has = Sel() ~= nil
+    SetPickButton(f.pick, ns.Snap.MacroList(has and Sel().macros), has and Skip(selected) or {})
     f.pin:SetEnabled(has)
     f.pin:SetText(has and ns.Guard.IsPinned(Sel()) and ns.G("RECENT_ALLIES_MENU_BUTTON_LABEL_UNPIN", "Unpin")
         or ns.G("RECENT_ALLIES_MENU_BUTTON_LABEL_PIN", "Pin"))
@@ -545,8 +809,13 @@ end
 -- progresso por char"): the boxes of what to copy, "Mark all", Copy; under them, how many characters got it (a bar)
 -- and each one's state. A character gets it at its next login: the list is the characters the addon has seen.
 local copy
-local copyParts = { cvars = true, macros = false, bindings = false, bars = false }
 local COPY_ROWS = 9
+
+---This character's own macros, as the copy to all gives them.
+local function OwnMacros()
+    local now = ns.Snap.ReadMacros()
+    return { char = now and now.char or {} }
+end
 
 local function RefreshCopy()
     local f = copy
@@ -557,6 +826,7 @@ local function RefreshCopy()
         if not copyParts[p] then all = false end
     end
     f.all:SetChecked(all)
+    SetPickButton(f.pick, ns.Snap.MacroList(OwnMacros()), Skip("share"))
     local list, done, total = ns.Guard.ShareStatus()
     local share = ns.db.share
     f.status:SetShown(share ~= nil)
@@ -612,6 +882,7 @@ function ns.ShowCopy()
             function() return false end,
             function(v)
                 for _, p in ipairs(ns.Guard.SHARE_PARTS) do copyParts[p] = v end
+                if v then WantMacros("share", OwnMacros()) end
                 RefreshCopy()
             end)
         f.all = all
@@ -621,14 +892,24 @@ function ns.ShowCopy()
             local chk
             y, chk = S.Check(f, X0, y, X0 + 360, COPY_NAMES[p](), nil,
                 function() return copyParts[p] end,
-                function(v) copyParts[p] = v RefreshCopy() end)
+                function(v)
+                    copyParts[p] = v
+                    if p == "macros" and v then WantMacros("share", OwnMacros()) end
+                    RefreshCopy()
+                end)
             f.checks[p] = chk
         end
+        f.pick = PickButton(f, f.checks.macros, function()
+            local own, skip = OwnMacros(), Skip("share")
+            copyParts.macros = Count(ns.Snap.MacroList(own), skip) > 0
+            ShowPicker({ from = ns.Snap.CharKey() or "?", macros = own, skip = skip, parts = copyParts, share = true })
+            RefreshCopy()
+        end)
         local _, go = S.Button(f, X0 + 12, y - 2, 160, L["Copy"], nil, function()
             local any = false
             for _, p in ipairs(ns.Guard.SHARE_PARTS) do if copyParts[p] then any = true end end
             if not any then return ns.Print(L["Mark at least one thing to copy."]) end
-            ns.Guard.Share(copyParts)
+            ns.Guard.Share(copyParts, Skip("share"))
             RefreshCopy()
         end)
         f.go = go
