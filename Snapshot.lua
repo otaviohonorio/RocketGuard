@@ -573,9 +573,10 @@ function Snap.PickMacros(m, skip)
 end
 
 ---What restoring these macros does to the macros `now` (as ReadMacros gives them): the state of each key ("new", "same"
----or "text", the text is replaced) and, per scope, how many are marked, new, free, and how many do not fit.
+---or "text", the text is replaced); per scope, how many are marked, new, free, and how many do not fit; and the text each
+---replaced macro has now, by key.
 function Snap.MacroPlan(m, skip, now)
-    local states, room = {}, {}
+    local states, room, texts = {}, {}, {}
     local limit = { account = Snap.MAX_ACCOUNT_MACROS, char = Snap.MAX_CHARACTER_MACROS }
     local bodies = { account = {}, char = {} }
     for scope, b in pairs(bodies) do
@@ -587,6 +588,7 @@ function Snap.MacroPlan(m, skip, now)
         local there = bodies[e.scope][e.name]
         local state = there == nil and "new" or there == e.body and "same" or "text"
         states[e.key] = state
+        if state == "text" then texts[e.key] = there end
         local r = room[e.scope]
         r.total = r.total + 1
         if not (skip and skip[e.key]) then
@@ -595,7 +597,7 @@ function Snap.MacroPlan(m, skip, now)
         end
     end
     for _, r in pairs(room) do r.over = math.max(0, r.new - r.free) end
-    return states, room
+    return states, room, texts
 end
 
 local function PickUp(e)

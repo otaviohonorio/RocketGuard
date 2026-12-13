@@ -187,7 +187,7 @@ local function RefreshPicker()
     local o = f.opts
     local marked = Count(o.list, o.skip)
     f.all:SetChecked(marked == #o.list)
-    local states, room = ns.Snap.MacroPlan(o.macros, o.skip, o.share and {} or ns.Snap.ReadMacros())
+    local states, room, texts = ns.Snap.MacroPlan(o.macros, o.skip, o.share and {} or ns.Snap.ReadMacros())
     local lines, over = {}, false
     if o.share then
         lines[1] = { L["%s: %d of %d marked"]:format(ScopeName("char"), marked, #o.list) }
@@ -216,7 +216,7 @@ local function RefreshPicker()
             scope = e.scope
             rows[#rows + 1] = { title = ScopeName(scope) }
         end
-        rows[#rows + 1] = { e = e, state = not o.share and states[e.key] or nil, on = not o.skip[e.key] }
+        rows[#rows + 1] = { e = e, state = not o.share and states[e.key] or nil, old = texts[e.key], on = not o.skip[e.key] }
     end
     f.list:SetDataProvider(CreateDataProvider(rows), ScrollBoxConstants.RetainScrollPosition)
     -- going on to restore waits for a choice that fits; the plain OK only closes
@@ -267,6 +267,13 @@ local function FillPick(holder, row)
             if not self.key then return end
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip_SetTitle(GameTooltip, self.name:GetText())
+            -- (13/12/2026, the user) a macro whose text is replaced shows both, to compare before replacing
+            if self.old then
+                GameTooltip_AddHighlightLine(GameTooltip, L["Now"])
+                GameTooltip_AddNormalLine(GameTooltip, self.old, true)
+                GameTooltip_AddBlankLineToTooltip(GameTooltip)
+                GameTooltip_AddHighlightLine(GameTooltip, L["In the copy"])
+            end
             GameTooltip_AddNormalLine(GameTooltip, self.body or "", true)
             GameTooltip:Show()
         end)
@@ -278,7 +285,7 @@ local function FillPick(holder, row)
     local c, e = holder.card, row.e
     holder.title:SetText(row.title or "")
     c:SetShown(e ~= nil)
-    c.key, c.body = e and e.key, e and e.body
+    c.key, c.body, c.old = e and e.key or false, e and e.body or false, row.old or false
     if not e then return end
     c.icon:SetTexture(e.icon)
     c.name:SetText(e.name)
