@@ -467,8 +467,57 @@ end
 --------------------------------------------------------------------------------
 local APPLY = {}
 
----The Edit Mode: the saved layouts with the game's presets in front, the active one, the account settings.
----Returns true: the UI must be reloaded to show it.
+-- NO LAYOUT OF THE PLAYER IS LOST (13/12/2026, the user: "a regra desse addon é, não posso perder nada ou apagar sem o
+-- consentimento do jogador"): saving layouts replaces the whole list, and a restore threw away the ones that were not in
+-- the copy (the user's own "V2" and "V3", on 09/12). Now they stay, after the copy's, in the game's order (the account's,
+-- then the character's: EditModeManager, MakeNewLayout).
+local EMC = rawget(_G, "Constants") and rawget(_G, "Constants").EditModeConsts
+Snap.MAX_LAYOUTS = EMC and tonumber(EMC.EditModeMaxLayoutsPerType) or 5
+
+---The copy's layouts plus this character's that the copy does not have. Returns the list and whether it fits the game's
+---limit of each type.
+function Snap.MergeLayouts(now, em)
+    local out, fits = {}, true
+    local types, seen = {}, {}
+    for _, from in ipairs({ em.layouts or {}, now and now.layouts or {} }) do
+        for _, l in ipairs(from) do
+            local t = l.layoutType or 0
+            if not seen[t] then seen[t] = true types[#types + 1] = t end
+        end
+    end
+    table.sort(types)
+    for _, t in ipairs(types) do
+        local list, left = {}, {}
+        for _, l in ipairs(em.layouts or {}) do
+            if (l.layoutType or 0) == t then
+                list[#list + 1] = l
+                left[l.layoutName or ""] = (left[l.layoutName or ""] or 0) + 1
+            end
+        end
+        local mine = #list
+        for _, l in ipairs(now and now.layouts or {}) do
+            if (l.layoutType or 0) == t then
+                local name, equal = l.layoutName or "", false
+                for i = 1, #list do
+                    if list[i].layoutName == l.layoutName and Snap.FramesChanged(list[i], l) == 0 then equal = true end
+                end
+                if equal then
+                    -- already in the list
+                elseif (left[name] or 0) > 0 then
+                    left[name] = left[name] - 1          -- the one the copy puts back
+                else
+                    list[#list + 1] = l
+                end
+            end
+        end
+        if #list > mine and #list > Snap.MAX_LAYOUTS then fits = false end
+        for _, l in ipairs(list) do out[#out + 1] = l end
+    end
+    return out, fits
+end
+
+---The Edit Mode: the copy's layouts and the player's others with the game's presets in front, the active one, the account
+---settings. Returns true: the UI must be reloaded to show it. No room for all of them: nothing is written ("layouts").
 function APPLY.editmode(em)
     local EM = G("C_EditMode")
     if not (EM and EM.SaveLayouts and em and em.layouts) then return false, "no api" end
@@ -478,10 +527,21 @@ function APPLY.editmode(em)
     if okP and type(presets) == "table" then
         for _, p in ipairs(presets) do layouts[#layouts + 1] = p end
     end
-    for _, l in ipairs(em.layouts) do layouts[#layouts + 1] = Copy(l) end
-    local ok, err = pcall(EM.SaveLayouts, { layouts = layouts, activeLayout = em.active })
+    local front = #layouts
+    local now = ReadEditMode()
+    local merged, fits = Snap.MergeLayouts(now, em)
+    if not fits then return false, "layouts" end
+    local active = em.active
+    local chosen = active and front > 0 and active > front and em.layouts[active - front]
+    for i, l in ipairs(merged) do
+        layouts[#layouts + 1] = Copy(l)
+        if l == chosen then active = front + i end
+    end
+    -- exactly what is there already: nothing is written (03/12/2026, the layouts doubled when rewritten for nothing)
+    if now and now.active == active and Snap.SameLayouts(now, { layouts = merged }) then return true end
+    local ok, err = pcall(EM.SaveLayouts, { layouts = layouts, activeLayout = active })
     if not ok then return false, err end
-    if em.active and EM.SetActiveLayout then pcall(EM.SetActiveLayout, em.active) end
+    if active and EM.SetActiveLayout then pcall(EM.SetActiveLayout, active) end
     if em.account and EM.SetAccountSetting then
         for _, a in ipairs(em.account) do pcall(EM.SetAccountSetting, a.setting, a.value) end
     end
@@ -529,9 +589,24 @@ end
 ---The icon of a copy's macro is another one (only a copy that kept the macro's own icon can say it, see MacroIcon).
 local function IconDiffers(m, e, there) return m.kept and e.icon ~= nil and there.icon ~= e.icon or false end
 
+---Takes away the macros the player chose to let go: each one only if it is still as the player saw it (name and text).
+function Snap.RemoveMacros(leave)
+    local n = 0
+    if not G("DeleteMacro") then return n end
+    for _, e in ipairs(leave or {}) do
+        for i, x in ipairs(ReadMacros()[e.scope]) do
+            if x.name == e.name and x.body == e.body then
+                if pcall(DeleteMacro, (e.scope == "char" and Snap.MAX_ACCOUNT_MACROS or 0) + i) then n = n + 1 end
+                break
+            end
+        end
+    end
+    return n
+end
+
 function APPLY.macros(m)
     if not (m and G("GetMacroInfo") and G("CreateMacro") and G("EditMacro")) then return false, "no api" end
-    local failed, full = 0, 0
+    local failed, full, left = 0, 0, {}
     local now = ReadMacros()
     for _, scope in ipairs({ "account", "char" }) do
         local perChar = scope == "char"
@@ -542,12 +617,15 @@ function APPLY.macros(m)
             count[e.name] = (count[e.name] or 0) + 1
             local i, same = FindMacro(now[scope], e, e.nth or count[e.name])
             local ok = true
-            if i and not (same and not IconDiffers(m, e, now[scope][i])) then
+            if i and not same and e.was ~= nil and now[scope][i].body ~= e.was then
+                -- not the text the player agreed to replace (changed while the fight held the restore): it asks again
+                ok, left[#left + 1] = false, e.key
+            elseif i and not (same and not IconDiffers(m, e, now[scope][i])) then
                 -- an older copy (icon shown, not kept): the macro keeps its own icon (nil leaves it as it is)
                 ok = pcall(EditMacro, base + i, e.name, m.kept and e.icon or nil, e.body)
                 now = ReadMacros()
             elseif not i and #now[scope] >= limit then
-                ok, full = false, full + 1
+                ok, full, left[#left + 1] = false, full + 1, e.key
             elseif not i then
                 ok = pcall(CreateMacro, e.name, e.icon, e.body, perChar)
                 now = ReadMacros()
@@ -555,7 +633,7 @@ function APPLY.macros(m)
             if not ok then failed = failed + 1 end
         end
     end
-    Snap.macrosFull = full
+    Snap.macrosFull, Snap.macrosLeft = full, left
     return true, failed > 0 and failed or nil
 end
 
@@ -580,43 +658,52 @@ function Snap.MacroList(m)
     return out
 end
 
----The copy's macros without the ones in `skip` (a set of keys). The copy itself is never changed.
-function Snap.PickMacros(m, skip)
-    if not (m and skip and next(skip)) then return m end
+---The copy's macros without the ones in `skip` (a set of keys). The copy itself is never changed. With a `plan` (the
+---states and what is there, of Snap.MacroPlan), each one says what the player saw in its place: `was`, the text, or false.
+function Snap.PickMacros(m, skip, plan)
+    if not plan and not (m and skip and next(skip)) then return m end
     local out = { kept = m.kept, account = {}, char = {} }
     for _, e in ipairs(Snap.MacroList(m)) do
         -- which one of that name it was goes along: without the ones left out, counting again would point to another
         if not skip[e.key] then
-            table.insert(out[e.scope], { name = e.name, icon = e.icon, body = e.body, nth = e.nth })
+            local there = plan and plan.there[e.key]
+            table.insert(out[e.scope], { name = e.name, icon = e.icon, body = e.body, nth = e.nth, key = e.key,
+                                         was = plan and (there and there.body or false) or nil })
         end
     end
     return out
 end
 
----What restoring these macros does to the macros `now` (as ReadMacros gives them): the state of each key ("new", "same",
----"text" when the text of one of that name is replaced, "icon" when only its icon is); per scope, how many there are, are
----marked, new, free, and how many do not fit; and the text each replaced macro has now, by key.
-function Snap.MacroPlan(m, skip, now)
-    local states, room, texts = {}, {}, {}
+---What restoring these macros does to the macros `now` (as ReadMacros gives them), with the ones in `leave` (keys of
+---`now`) gone: the state of each key ("new", "same", "text" when the text of one of that name is replaced, "icon" when only
+---its icon is); per scope, how many there are now, leave, go in, the total, the limit and how many are over it; and the
+---macro each one meets here: { key, body }.
+function Snap.MacroPlan(m, skip, now, leave)
+    local states, room, there = {}, {}, {}
     local limit = { account = Snap.MAX_ACCOUNT_MACROS, char = Snap.MAX_CHARACTER_MACROS }
+    local keys = { account = {}, char = {} }
     for scope, max in pairs(limit) do
-        room[scope] = { total = 0, marked = 0, new = 0, free = math.max(0, max - #(now and now[scope] or {})) }
+        room[scope] = { copy = 0, now = #(now and now[scope] or {}), leave = 0, new = 0, limit = max }
+    end
+    for _, e in ipairs(Snap.MacroList(now)) do
+        table.insert(keys[e.scope], e.key)
+        if leave and leave[e.key] then room[e.scope].leave = room[e.scope].leave + 1 end
     end
     for _, e in ipairs(Snap.MacroList(m)) do
         local list = now and now[e.scope] or {}
         local i, same = FindMacro(list, e, e.nth)
         local state = not i and "new" or not same and "text" or IconDiffers(m, e, list[i]) and "icon" or "same"
         states[e.key] = state
-        if state == "text" then texts[e.key] = list[i].body end
+        if i then there[e.key] = { key = keys[e.scope][i], body = list[i].body } end
         local r = room[e.scope]
-        r.total = r.total + 1
-        if not (skip and skip[e.key]) then
-            r.marked = r.marked + 1
-            if state == "new" then r.new = r.new + 1 end
-        end
+        r.copy = r.copy + 1
+        if state == "new" and not (skip and skip[e.key]) then r.new = r.new + 1 end
     end
-    for _, r in pairs(room) do r.over = math.max(0, r.new - r.free) end
-    return states, room, texts
+    for _, r in pairs(room) do
+        r.total = r.now - r.leave + r.new
+        r.over = r.new > 0 and math.max(0, r.total - r.limit) or 0
+    end
+    return states, room, there
 end
 
 local function PickUp(e)
@@ -703,15 +790,6 @@ function Snap.Apply(s, parts)
                 -- another class's buttons would be spells this character does not have
                 local _, _, cls = pcall(G("UnitClass") or function() end, "player")
                 if cls ~= s.bars.class then result.bars = { ok = false, problem = "class" } end
-            end
-            -- (03/12/2026) the Edit Mode already as the copy (in the precision the game keeps): nothing is written. Each
-            -- "Restore all" of the user's loop came back with the layouts doubled (Otto x1 -> x2 -> x4) although nothing
-            -- differed but the rounding; until that doubling is measured, the layouts are never rewritten for nothing.
-            if part == "editmode" and not result[part] then
-                local now = READ.editmode()
-                if now and now.active == s.editmode.active and Snap.SameLayouts(now, s.editmode) then
-                    result[part] = { ok = true, same = true }
-                end
             end
             if not result[part] then
                 local ok, a, b, c = pcall(APPLY[part], s[part])

@@ -13,7 +13,7 @@ local Guard = {}
 ns.Guard = Guard
 
 Guard.SETTLE = 4        -- seconds after the Edit Mode loaded, before reading (the bindings and macros arrive late)
-Guard.KEEP_BEFORE = 3   -- undo copies kept per character
+Guard.KEEP_BEFORE = 5   -- undo copies kept per character
 
 Guard.lost = nil        -- { prev = version, cur = copy, parts = Snap.Loss(...) } while the player has not decided
 Guard.ready = false     -- the first look of this session is done
@@ -238,20 +238,35 @@ local function Problem(part, n, out)
     if n > 0 then out[#out + 1] = L["%s: %d could not be put back"]:format(Guard.PART_NAMES[part], n) end
 end
 
----Puts the chosen parts of a version back (out of combat), keeping first how it was (the undo). `skip`: the macros the
----player left out (a set of Snap.MacroList keys).
-function Guard.Restore(v, parts, quiet, skip)
+---The macros that stayed out halfway (the game's limit met, or one changed meanwhile) go back to the player: what to take
+---out, what to put in, or leave it so. `again(pick)` goes on; `done()` runs when it ends there.
+local function AskLeft(from, macros, pick, again, done)
+    local left = Snap.macrosLeft
+    if not (pick and ns.AskLeft and left and #left > 0) then return done() end
+    ns.AskLeft(from, macros, left, again, done)
+end
+
+---Puts the chosen parts of a version back (out of combat), keeping first how it was (the undo). `pick`: the player's
+---choice of macros (Window.lua: the ones that go in, the ones that leave). `rest`: going on with what stayed out.
+function Guard.Restore(v, parts, quiet, pick, rest)
     if not v then return end
-    local from = v
-    if parts.macros and v.macros and skip and next(skip) then
-        from = setmetatable({ macros = Snap.PickMacros(v.macros, skip) }, { __index = v })
+    local from, which = v, {}
+    for k, on in pairs(parts) do which[k] = on end
+    if which.macros and v.macros and pick then
+        from = setmetatable({ macros = pick.macros }, { __index = v })
+        if #pick.macros.account + #pick.macros.char + #pick.leave == 0 then which.macros = nil end
     end
+    Snap.macrosFull, Snap.macrosLeft = 0, {}
     ns.WhenSafe(function()
         -- the copy of how it was: when the restore answers a change the game made, that state IS what the game broke
         -- (the user, 03/12/2026: the list must say so, in red)
-        local before = Guard.Save(Snap.Capture(), "before", L["Before restoring"])
-        before.gameChanged = Guard.lost ~= nil or nil
-        local result, reload = Snap.Apply(from, parts)
+        if not rest then
+            local before = Guard.Save(Snap.Capture(), "before", L["Before restoring"])
+            before.gameChanged = Guard.lost ~= nil or nil
+        end
+        if which.macros and pick then Snap.RemoveMacros(pick.leave) end
+        local result, reload = Snap.Apply(from, which)
+        reload = reload or rest and rest.reload
         Guard.lost = nil
         local done, problems = {}, {}
         for _, part in ipairs(Snap.PARTS) do
@@ -264,25 +279,29 @@ function Guard.Restore(v, parts, quiet, skip)
             elseif r then
                 problems[#problems + 1] = r.problem == "class"
                     and L["%s: the copy is of another class"]:format(Guard.PART_NAMES[part])
+                    or r.problem == "layouts"
+                    and L["%s: your layouts and the copy's do not fit together (the limit is %d). Nothing was changed: delete one of yours and restore again."]:format(Guard.PART_NAMES[part], Snap.MAX_LAYOUTS)
                     or L["%s: the game refused"]:format(Guard.PART_NAMES[part])
             end
         end
         if not quiet then
-            ns.Print(L["Restored from %s: %s."]:format(Guard.VersionName(v), table.concat(done, ", ")))
+            if #done > 0 then ns.Print(L["Restored from %s: %s."]:format(Guard.VersionName(v), table.concat(done, ", "))) end
             for _, p in ipairs(problems) do ns.Print(p) end
         end
         if ns.RefreshWindow then ns.RefreshWindow() end
-        if reload then AskReload() end
+        AskLeft(Guard.VersionName(v), v.macros, which.macros and pick,
+            function(more) Guard.Restore(v, { macros = true }, quiet, more, { reload = reload }) end,
+            function() if reload then AskReload() end end)
     end)
 end
 
 ---Restores, but asks first when the version is a "before" copy: that is the state before a fix, and putting it back
 ---brings the problem back (the user, 03/12/2026: "o usuário entenda que esse antes de restaurar pode ser um problema").
-function Guard.ConfirmRestore(v, parts, skip)
-    if v.kind ~= "before" or not (ns.Style and ns.Style.Ask) then return Guard.Restore(v, parts, nil, skip) end
+function Guard.ConfirmRestore(v, parts, pick)
+    if v.kind ~= "before" or not (ns.Style and ns.Style.Ask) then return Guard.Restore(v, parts, nil, pick) end
     ns.Style.Ask("ROCKETGUARD_RESTORE_BEFORE", {
         text = L["%s keeps the state from before the fix. If you restore it, the problem comes back. Restore it anyway?"]:format(Guard.VersionName(v)),
-        buttons = { { text = L["Restore anyway"], onClick = function() Guard.Restore(v, parts, nil, skip) end },
+        buttons = { { text = L["Restore anyway"], onClick = function() Guard.Restore(v, parts, nil, pick) end },
                     { text = ns.G("CANCEL", "Cancel") } },
     })
 end
@@ -295,7 +314,7 @@ function Guard.Undo()
     for _, p in ipairs(Snap.PARTS) do parts[p] = true end
     -- the macros it would replace are shown first, marked: undoing is what the player asked for
     if ns.RestoreAsking then
-        return ns.RestoreAsking(before, parts, { id = "undo", mark = true, go = function(skip) Guard.Restore(before, parts, nil, skip) end })
+        return ns.RestoreAsking(before, parts, { id = "undo", mark = true, go = function(pick) Guard.Restore(before, parts, nil, pick) end })
     end
     Guard.Restore(before, parts)
 end
@@ -412,22 +431,27 @@ function Guard.ShareStatus()
     return out, done, total
 end
 
-local function FinishShare(share, macros)
+local function FinishShare(share, pick, rest)
     ns.WhenSafe(function()
         -- stopped or replaced by another copy while the player was choosing
         if ns.db.share ~= share then return end
         local c = Char()
         local got, problems = {}, {}
+        local macros = pick and pick.macros
+        Snap.macrosFull, Snap.macrosLeft = 0, {}
+        -- how this character was, to undo: nothing of it is replaced without a copy
+        if not rest then Guard.Save(Snap.Capture(), "before", L["Before restoring"]) end
         local function Left(part, _, n)
             if type(n) == "number" then Problem(part, n, problems) end
         end
-        if share.cvars then Snap.APPLY.cvars(share.cvars, true) got[#got + 1] = Guard.PART_NAMES.cvars end
+        if share.cvars and not rest then Snap.APPLY.cvars(share.cvars, true) got[#got + 1] = Guard.PART_NAMES.cvars end
+        if pick then Snap.RemoveMacros(pick.leave) end
         if macros and (#macros.account + #macros.char) > 0 then
             Left("macros", Snap.APPLY.macros(macros))
             got[#got + 1] = Guard.PART_NAMES.macros
         end
-        if share.bindings then Snap.APPLY.bindings(share.bindings) got[#got + 1] = Guard.PART_NAMES.bindings end
-        if share.bars then
+        if share.bindings and not rest then Snap.APPLY.bindings(share.bindings) got[#got + 1] = Guard.PART_NAMES.bindings end
+        if share.bars and not rest then
             local _, _, cls = pcall(rawget(_G, "UnitClass") or function() end, "player")
             if cls == share.bars.class then
                 Left("bars", Snap.APPLY.bars(share.bars))
@@ -440,6 +464,7 @@ local function FinishShare(share, macros)
         end
         for _, p in ipairs(problems) do ns.Print(p) end
         if ns.RefreshWindow then ns.RefreshWindow() end
+        AskLeft(share.from or "?", share.macros, pick, function(more) FinishShare(share, more, true) end, function() end)
     end)
 end
 
@@ -454,12 +479,12 @@ local function ApplyShare()
         local ask = false
         if share.macros and ns.AskShare then
             local states, room = Snap.MacroPlan(share.macros, nil, Snap.ReadMacros())
-            ask = room.char.over > 0
+            ask = room.char.over > 0   -- no room
             for _, st in pairs(states) do if st == "text" or st == "icon" then ask = true end end
         end
-        if not ask then return FinishShare(share, share.macros) end
+        if not ask then return FinishShare(share, share.macros and { macros = share.macros, leave = {} }) end
         ns.Print(L["%s's macros wait for you: some do not fit or would replace one of yours. Nothing was copied yet."]:format(share.from or "?"))
-        ns.AskShare(share, function(skip) FinishShare(share, Snap.PickMacros(share.macros, skip)) end)
+        ns.AskShare(share, function(pick) FinishShare(share, pick) end)
     end)
 end
 
