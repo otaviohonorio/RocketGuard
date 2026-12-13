@@ -228,6 +228,16 @@ local function AskReload()
         ns.G("RELOADUI", "Reload UI"))
 end
 
+---What could not be put back, in the player's words. The macros that met the game's limit are told apart: the copy
+---stopped there and nothing of the player's was deleted.
+local function Problem(part, n, out)
+    if part == "macros" and (Snap.macrosFull or 0) > 0 then
+        out[#out + 1] = L["Macro limit reached: %d not copied. None of your macros was deleted."]:format(Snap.macrosFull)
+        n = n - Snap.macrosFull
+    end
+    if n > 0 then out[#out + 1] = L["%s: %d could not be put back"]:format(Guard.PART_NAMES[part], n) end
+end
+
 ---Puts the chosen parts of a version back (out of combat), keeping first how it was (the undo). `skip`: the macros the
 ---player left out (a set of Snap.MacroList keys).
 function Guard.Restore(v, parts, quiet, skip)
@@ -249,7 +259,7 @@ function Guard.Restore(v, parts, quiet, skip)
             if r and r.ok then
                 done[#done + 1] = Guard.PART_NAMES[part]
                 if type(r.problem) == "number" then
-                    problems[#problems + 1] = L["%s: %d could not be put back"]:format(Guard.PART_NAMES[part], r.problem)
+                    Problem(part, r.problem, problems)
                 end
             elseif r then
                 problems[#problems + 1] = r.problem == "class"
@@ -283,6 +293,10 @@ function Guard.Undo()
     if not before then return ns.Print(L["There is no restore to undo."]) end
     local parts = {}
     for _, p in ipairs(Snap.PARTS) do parts[p] = true end
+    -- the macros it would replace are shown first, marked: undoing is what the player asked for
+    if ns.RestoreAsking then
+        return ns.RestoreAsking(before, parts, { id = "undo", mark = true, go = function(skip) Guard.Restore(before, parts, nil, skip) end })
+    end
     Guard.Restore(before, parts)
 end
 
@@ -398,20 +412,20 @@ function Guard.ShareStatus()
     return out, done, total
 end
 
-local function ApplyShare()
-    local share = ns.db.share
-    local key = Snap.CharKey()
-    if not (share and key and share.from ~= key) then return end
-    local c = Char(key)
-    if c.shareApplied == share.time then return end
+local function FinishShare(share, macros)
     ns.WhenSafe(function()
+        -- stopped or replaced by another copy while the player was choosing
+        if ns.db.share ~= share then return end
+        local c = Char()
         local got, problems = {}, {}
-        -- what did not fit (the game's limit of macros) or could not be put back is said, not dropped in silence
         local function Left(part, _, n)
-            if type(n) == "number" then problems[#problems + 1] = L["%s: %d could not be put back"]:format(Guard.PART_NAMES[part], n) end
+            if type(n) == "number" then Problem(part, n, problems) end
         end
         if share.cvars then Snap.APPLY.cvars(share.cvars, true) got[#got + 1] = Guard.PART_NAMES.cvars end
-        if share.macros then Left("macros", Snap.APPLY.macros(share.macros)) got[#got + 1] = Guard.PART_NAMES.macros end
+        if macros and (#macros.account + #macros.char) > 0 then
+            Left("macros", Snap.APPLY.macros(macros))
+            got[#got + 1] = Guard.PART_NAMES.macros
+        end
         if share.bindings then Snap.APPLY.bindings(share.bindings) got[#got + 1] = Guard.PART_NAMES.bindings end
         if share.bars then
             local _, _, cls = pcall(rawget(_G, "UnitClass") or function() end, "player")
@@ -421,9 +435,31 @@ local function ApplyShare()
             end
         end
         c.shareApplied, c.shareAt = share.time, time()
-        ns.Print(L["%s's setup was copied to this character: %s."]:format(share.from or "?", table.concat(got, ", ")))
+        if #got > 0 then
+            ns.Print(L["%s's setup was copied to this character: %s."]:format(share.from or "?", table.concat(got, ", ")))
+        end
         for _, p in ipairs(problems) do ns.Print(p) end
         if ns.RefreshWindow then ns.RefreshWindow() end
+    end)
+end
+
+---This character gets the copy at login. Macros that do not fit, or that would replace one of this character's, stop it:
+---the list opens here and nothing is copied until the player answers (closed without an answer, it asks next time).
+local function ApplyShare()
+    local share = ns.db.share
+    local key = Snap.CharKey()
+    if not (share and key and share.from ~= key) then return end
+    if Char(key).shareApplied == share.time then return end
+    ns.WhenSafe(function()
+        local ask = false
+        if share.macros and ns.AskShare then
+            local states, room = Snap.MacroPlan(share.macros, nil, Snap.ReadMacros())
+            ask = room.char.over > 0
+            for _, st in pairs(states) do if st == "text" or st == "icon" then ask = true end end
+        end
+        if not ask then return FinishShare(share, share.macros) end
+        ns.Print(L["%s's macros wait for you: some do not fit or would replace one of yours. Nothing was copied yet."]:format(share.from or "?"))
+        ns.AskShare(share, function(skip) FinishShare(share, Snap.PickMacros(share.macros, skip)) end)
     end)
 end
 

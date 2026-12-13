@@ -1,9 +1,10 @@
-# Rocket Guard 0.4.0
+# Rocket Guard 0.4.1
 
-- **Choose which macros to restore or copy**: the new **Choose** button next to Macros opens the list of macros, each
-  with its own box. Take only the ones you want, or none.
-- **You see what will happen first**: each macro says if it is new, already there, or if its text will be replaced. Hover
-  it to read the macro; when the text is replaced, you see the one you have now and the one in the copy.
-- **The game's macro limit is respected**: the list shows how many free slots you have and how many to unmark.
-- **Restoring another character's version** now opens this list first, so its macros no longer come all at once.
-- **Copy to all** sends only the macros you marked and tells you which characters have no room for them.
+- **Fixed: restoring could write over the wrong macro.** When a restore created a macro and also replaced the text of
+  another one, the game's re-sorted list could make it hit a different macro of yours. Please update.
+- **You always see the list first**: every restore, undo or copy that would change a macro opens the list of macros
+  before anything is written. This includes **Restore all** and your own character's versions.
+- **None of your macros is replaced unless you mark it**: one with the same name and another text comes unmarked. It comes
+  marked only when you are putting back what the game changed, or undoing a restore.
+- **At the game's macro limit it stops and tells you**: nothing is deleted to make room.
+- **Copy to all**: a character with no room, or with a macro that would be replaced, asks you at login before copying.

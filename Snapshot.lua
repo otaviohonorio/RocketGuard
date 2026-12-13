@@ -508,36 +508,54 @@ function APPLY.bindings(b)
     return true
 end
 
-function APPLY.macros(m)
-    if not (m and G("GetMacroInfo") and G("CreateMacro") and G("EditMacro")) then return false, "no api" end
-    local failed = 0
-    for _, scope in ipairs({ "account", "char" }) do
-        local perChar = scope == "char"
-        local first = perChar and Snap.MAX_ACCOUNT_MACROS + 1 or 1
-        local nA, nC = GetNumMacros()
-        local count = perChar and (nC or 0) or (nA or 0)
-        local index = {}
-        for i = first, first + count - 1 do
-            local name = GetMacroInfo(i)
-            if name then index[name] = i end
-        end
-        for _, e in ipairs(m[scope] or {}) do
-            local i = index[e.name]
-            if i then
-                local _, shown, body = GetMacroInfo(i)
-                local iconDiffers = m.kept and e.icon ~= MacroIcon(i, shown)
-                if body ~= e.body or iconDiffers then
-                    -- an older copy (icon shown, not kept): the macro keeps its own icon (nil leaves it as it is)
-                    if not pcall(EditMacro, i, e.name, m.kept and e.icon or nil, e.body) then failed = failed + 1 end
-                end
-            else
-                local limit = perChar and Snap.MAX_CHARACTER_MACROS or Snap.MAX_ACCOUNT_MACROS
-                local _, nowC = GetNumMacros()
-                local now = perChar and (nowC or 0) or (select(1, GetNumMacros()) or 0)
-                if now >= limit or not pcall(CreateMacro, e.name, e.icon, e.body, perChar) then failed = failed + 1 end
-            end
+-- NO MACRO OF THE PLAYER IS EVER LOST (13/12/2026, the user: "de macros, não podemos apagar nada, chegou no limite, para e
+-- avisa"). The game sorts the list by name at each macro created, so every place read before belongs to another macro
+-- after it (measured in the user's own copies): the list is read again after each write. At the limit it stops, and
+-- Snap.macrosFull says how many stayed out.
+---The place in `list` of a copy's macro: the one with the same name and text; else the `nth` of that name; else nil.
+local function FindMacro(list, e, nth)
+    local n, same
+    local seen = 0
+    for i, x in ipairs(list) do
+        if x.name == e.name then
+            if x.body == e.body then return i, true end
+            seen = seen + 1
+            if seen == nth then n, same = i, false end
         end
     end
+    return n, same
+end
+
+---The icon of a copy's macro is another one (only a copy that kept the macro's own icon can say it, see MacroIcon).
+local function IconDiffers(m, e, there) return m.kept and e.icon ~= nil and there.icon ~= e.icon or false end
+
+function APPLY.macros(m)
+    if not (m and G("GetMacroInfo") and G("CreateMacro") and G("EditMacro")) then return false, "no api" end
+    local failed, full = 0, 0
+    local now = ReadMacros()
+    for _, scope in ipairs({ "account", "char" }) do
+        local perChar = scope == "char"
+        local base = perChar and Snap.MAX_ACCOUNT_MACROS or 0
+        local limit = perChar and Snap.MAX_CHARACTER_MACROS or Snap.MAX_ACCOUNT_MACROS
+        local count = {}
+        for _, e in ipairs(m[scope] or {}) do
+            count[e.name] = (count[e.name] or 0) + 1
+            local i, same = FindMacro(now[scope], e, e.nth or count[e.name])
+            local ok = true
+            if i and not (same and not IconDiffers(m, e, now[scope][i])) then
+                -- an older copy (icon shown, not kept): the macro keeps its own icon (nil leaves it as it is)
+                ok = pcall(EditMacro, base + i, e.name, m.kept and e.icon or nil, e.body)
+                now = ReadMacros()
+            elseif not i and #now[scope] >= limit then
+                ok, full = false, full + 1
+            elseif not i then
+                ok = pcall(CreateMacro, e.name, e.icon, e.body, perChar)
+                now = ReadMacros()
+            end
+            if not ok then failed = failed + 1 end
+        end
+    end
+    Snap.macrosFull = full
     return true, failed > 0 and failed or nil
 end
 
@@ -556,7 +574,7 @@ function Snap.MacroList(m)
         for _, e in ipairs(m and m[scope] or {}) do
             seen[e.name] = (seen[e.name] or 0) + 1
             out[#out + 1] = { key = scope .. "\0" .. e.name .. "\0" .. seen[e.name], scope = scope, name = e.name,
-                              icon = e.icon, body = e.body, entry = e }
+                              icon = e.icon, body = e.body, nth = seen[e.name] }
         end
     end
     return out
@@ -567,28 +585,29 @@ function Snap.PickMacros(m, skip)
     if not (m and skip and next(skip)) then return m end
     local out = { kept = m.kept, account = {}, char = {} }
     for _, e in ipairs(Snap.MacroList(m)) do
-        if not skip[e.key] then table.insert(out[e.scope], e.entry) end
+        -- which one of that name it was goes along: without the ones left out, counting again would point to another
+        if not skip[e.key] then
+            table.insert(out[e.scope], { name = e.name, icon = e.icon, body = e.body, nth = e.nth })
+        end
     end
     return out
 end
 
----What restoring these macros does to the macros `now` (as ReadMacros gives them): the state of each key ("new", "same"
----or "text", the text is replaced); per scope, how many are marked, new, free, and how many do not fit; and the text each
----replaced macro has now, by key.
+---What restoring these macros does to the macros `now` (as ReadMacros gives them): the state of each key ("new", "same",
+---"text" when the text of one of that name is replaced, "icon" when only its icon is); per scope, how many there are, are
+---marked, new, free, and how many do not fit; and the text each replaced macro has now, by key.
 function Snap.MacroPlan(m, skip, now)
     local states, room, texts = {}, {}, {}
     local limit = { account = Snap.MAX_ACCOUNT_MACROS, char = Snap.MAX_CHARACTER_MACROS }
-    local bodies = { account = {}, char = {} }
-    for scope, b in pairs(bodies) do
-        local list = now and now[scope] or {}
-        for _, e in ipairs(list) do b[e.name] = e.body end
-        room[scope] = { total = 0, marked = 0, new = 0, free = math.max(0, limit[scope] - #list) }
+    for scope, max in pairs(limit) do
+        room[scope] = { total = 0, marked = 0, new = 0, free = math.max(0, max - #(now and now[scope] or {})) }
     end
     for _, e in ipairs(Snap.MacroList(m)) do
-        local there = bodies[e.scope][e.name]
-        local state = there == nil and "new" or there == e.body and "same" or "text"
+        local list = now and now[e.scope] or {}
+        local i, same = FindMacro(list, e, e.nth)
+        local state = not i and "new" or not same and "text" or IconDiffers(m, e, list[i]) and "icon" or "same"
         states[e.key] = state
-        if state == "text" then texts[e.key] = there end
+        if state == "text" then texts[e.key] = list[i].body end
         local r = room[e.scope]
         r.total = r.total + 1
         if not (skip and skip[e.key]) then
